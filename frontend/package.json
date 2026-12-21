@@ -1,0 +1,8 @@
+{
+  "name": "civiccipher-frontend",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {"node": ">=22"},
+  "scripts": {"build": "node scripts/build.mjs", "test": "node --test", "check": "node scripts/check.mjs", "dev": "node scripts/dev.mjs"}
+}

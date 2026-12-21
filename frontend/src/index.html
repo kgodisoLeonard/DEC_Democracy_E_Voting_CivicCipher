@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#102c40">
+  <title>CivicCipher · DEC Voting Simulation</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="app" class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="CivicCipher home">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span><strong>CivicCipher</strong><small>VoteIntegrity SA</small></span>
+      </a>
+      <nav aria-label="Portals">
+        <p class="nav-label">Workspace</p>
+        <button class="nav-button" id="nav-voter" type="button"><span aria-hidden="true">◈</span> Voting terminal</button>
+        <button class="nav-button" id="nav-analyst" type="button"><span aria-hidden="true">▥</span> Election analytics</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="side-info"><span class="status-dot"></span><strong>DEC simulation</strong><p>Fictional elections only. Never enter real personal information.</p></div>
+        <button id="sign-out" class="button button-outline sidebar-signout" type="button" hidden>Sign out</button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Democracy Land</span><span aria-hidden="true">/</span><strong id="breadcrumb">Voting terminal</strong></div>
+        <div id="connection" class="badge badge-neutral" role="status"><span class="status-dot"></span> Connecting</div>
+      </header>
+      <main id="main" tabindex="-1" class="content"><p class="loading" role="status">Connecting to the mock election …</p></main>
+      <footer class="footer">CivicCipher · DEC hackathon prototype</footer>
+    </div>
+  </div>
+  <noscript>JavaScript is required to run this mock election portal.</noscript>
+</body>
+</html>
