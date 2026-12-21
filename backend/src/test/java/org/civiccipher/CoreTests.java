@@ -2,6 +2,7 @@ package org.civiccipher;
 
 import java.util.*;
 import java.util.concurrent.*;
+import java.nio.file.*;
 import static org.civiccipher.Election.*;
 
 public final class CoreTests {
@@ -35,6 +36,29 @@ public final class CoreTests {
         assert report.get("participated").equals(1L);assert report.get("reconciled").equals(true);assertions+=4;
         assert Json.object("{\"x\":1}").get("x").equals(1L);assertions++;
         try{Json.object("{\"x\":1,\"x\":2}");throw new AssertionError("Duplicate JSON key accepted");}catch(IllegalArgumentException expected){assertions++;}
+        // Import actual registry shape using fictional non-Luhn-compatible fixtures.
+        Path dir=Files.createTempDirectory("dec-import-test");
+        try {
+            StringBuilder voterCsv=new StringBuilder("Id,Province\n");
+            StringBuilder analystCsv=new StringBuilder("Name,Surname,AnalystId,Password\n");
+            int index=0;
+            String first="";
+            for(Province p:Province.values())for(int n=0;n<25;n++){
+                String id=String.format(Locale.ROOT,"0000000%06d",++index);
+                if(index==1)first=id;
+                voterCsv.append(id).append(',').append(p.label).append('\n');
+            }
+            for(int n=1;n<=10;n++)analystCsv.append("Test,Account,").append(String.format(Locale.ROOT,"%08d",n)).append(",local-fixture-test\n");
+            Files.writeString(dir.resolve("voters.csv"),voterCsv);
+            Files.writeString(dir.resolve("analysts.csv"),analystCsv);
+            var importCfg=Config.from(Map.of("STORAGE","memory","DATA_MODE","import","DATA_DIR",dir.toString(),"ID_PEPPER",pepper));
+            assert !importCfg.enforceLuhn();assert !Security.luhn(first);assertions+=2;
+            Dataset imported=Dataset.load(importCfg);
+            assert imported.voters().size()==100;assert imported.accounts().size()==10;assertions+=2;
+            assert imported.voters().getFirst().key().equals(Security.key(pepper,"voter",first));assertions++;
+        }finally{
+            Files.deleteIfExists(dir.resolve("voters.csv"));Files.deleteIfExists(dir.resolve("analysts.csv"));Files.deleteIfExists(dir);
+        }
         System.out.println("Core assertions passed: "+assertions);
     }
 }

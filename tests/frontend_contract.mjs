@@ -28,6 +28,7 @@ const base=(process.env.BASE_URL??"http://127.0.0.1:3000").replace(/\/$/,"");
 globalThis.fetch=async(path,opt={})=>{
   const headers=new Headers(opt.headers);
   if(cookie)headers.set("Cookie",cookie);
+  if(opt.method==="POST")headers.set("Origin",base);
   const res=await originalFetch(base+path,{...opt,headers});
   const setCookie=res.headers.get("set-cookie");
   if(setCookie)cookie=setCookie.split(";")[0];
