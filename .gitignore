@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+!.env.release.example
+**/target/
+**/dist/
+**/node_modules/
+**/.DS_Store
+.idea/
+.vscode/
+private-data/
+*.pem
+*.key
+*.log
+__pycache__/
