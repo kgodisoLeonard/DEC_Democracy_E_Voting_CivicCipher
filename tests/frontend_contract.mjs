@@ -1,0 +1,73 @@
+// Executes the shipping UI against real API responses with a minimal DOM double.
+// This verifies browser event/data wiring, not visual layout or a real browser.
+import assert from "node:assert/strict";
+process.env.TZ="Africa/Johannesburg";
+class Element {
+  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.events={};this.className="";this.disabled=false;this.hidden=false;this.value="";this._text="";this.classList={toggle: (name,on)=>{
+    const values=new Set(this.className.split(/\s+/).filter(Boolean));on?values.add(name):values.delete(name);this.className=[...values].join(" ");
+  }};}
+  get textContent(){return this._text+this.children.map(c=>c.textContent??String(c)).join("");}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get id(){return this.attrs.id??"";}
+  get childElementCount(){return this.children.filter(x=>x instanceof Element).length;}
+  setAttribute(k,v){this.attrs[k]=String(v);if(k==="disabled")this.disabled=true;if(k==="value")this.value=String(v);}
+  addEventListener(k,fn){(this.events[k]??=[]).push(fn);}
+  append(...c){this.children.push(...c);if(this.tagName==="select"&&!this.value){const first=c.find(x=>x.tagName==="option");if(first)this.value=first.value;}}
+  prepend(...c){this.children.unshift(...c);}
+  replaceChildren(...c){this._text="";this.children=[...c];}
+  focus(){}
+  async trigger(k){for(const fn of this.events[k]??[])await fn({preventDefault(){},target:this});}
+}
+const selectors=new Map(["#main","#nav-voter","#nav-analyst","#sign-out","#breadcrumb","#connection"].map(id=>[id,new Element(id.includes("nav")||id.includes("sign")?"button":"div")]));
+globalThis.Node=Element;
+globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({textContent:String(text)}),querySelector:s=>selectors.get(s),hidden:false};
+globalThis.sessionStorage={getItem:()=>null,setItem:()=>{}};
+const originalFetch=globalThis.fetch;
+let cookie="";
+const base=(process.env.BASE_URL??"http://127.0.0.1:3000").replace(/\/$/,"");
+globalThis.fetch=async(path,opt={})=>{
+  const headers=new Headers(opt.headers);
+  if(cookie)headers.set("Cookie",cookie);
+  const res=await originalFetch(base+path,{...opt,headers});
+  const setCookie=res.headers.get("set-cookie");
+  if(setCookie)cookie=setCookie.split(";")[0];
+  return res;
+};
+const root=selectors.get("#main");
+function descendants(node){return [node,...(node.children??[]).flatMap(descendants)];}
+function find(pred){const v=descendants(root).find(pred);assert.ok(v,root.textContent);return v;}
+function byId(id){return find(x=>x.id===id);}
+function byTag(tag){return find(x=>x.tagName===tag);}
+function byText(text){return find(x=>x.tagName==="button"&&x.textContent===text);}
+async function waitFor(fn){for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,70));}throw Error("Wait timed out: "+root.textContent);}
+function generated(n){
+ const prefix="9900"+String(n).padStart(8,"0");
+ return Array.from({length:10},(_,i)=>prefix+i).find(s=>[...s].reverse().reduce((sum,x,i)=>sum+(i%2?+x*2>9?+x*2-9:+x*2:+x),0)%10===0);
+}
+try{
+ await import("../frontend/src/app.js");
+ await waitFor(()=>root.textContent.includes("Verify your eligibility"));
+ byId("terminal").value="VOTARA";byId("voter-id").value=generated(2);
+ await byTag("form").trigger("submit");
+ assert.match(root.textContent,/registered in another province/);
+ byId("terminal").value="BALLOTIA";
+ await byTag("form").trigger("submit");
+ assert.match(root.textContent,/Mock ballot/);
+ const radio=find(x=>x.tagName==="input"&&x.attrs.value==="BLUE");
+ await radio.trigger("change");
+ await byTag("form").trigger("submit");
+ assert.match(root.textContent,/Vote recorded/);
+ await byText("Finish and return to terminal").trigger("click");
+ await selectors.get("#nav-analyst").trigger("click");
+ byId("analyst-id").value="90000001";byId("password").value=process.env.DEMO_ANALYST_PASSWORD;
+ await byTag("form").trigger("submit");
+ await waitFor(()=>root.textContent.includes("Party results"));
+ assert.match(root.textContent,/Registered voters/);
+ byId("results-region").value="BALLOTIA";await byId("results-region").trigger("change");
+ await waitFor(()=>root.textContent.includes("25"));
+ await selectors.get("#sign-out").trigger("click");
+ assert.match(root.textContent,/Analyst sign in/);
+ console.log("Frontend contract passed (real API + DOM double): wrong province, ballot confirmation, login, dashboard filter, logout.");
+}catch(error){
+ console.error(error);process.exit(1);
+}

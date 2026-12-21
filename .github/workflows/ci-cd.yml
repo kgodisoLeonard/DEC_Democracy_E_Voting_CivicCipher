@@ -69,6 +69,9 @@ jobs:
       BASE_URL: http://127.0.0.1:3000
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Build isolated frontend, API and database
         run: docker compose up --build -d
       - name: Integration through frontend proxy
@@ -98,6 +101,8 @@ jobs:
               result=json.load(r)
           assert result["ballots"]==4 and result["reconciled"]
           PY
+      - name: Frontend event wiring against persistent mock API
+        run: node tests/frontend_contract.mjs
       - if: always()
         run: docker compose logs --tail=100
       - if: always()

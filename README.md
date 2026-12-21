@@ -1,13 +1,84 @@
 # CivicCipher | VoteIntegrity SA
 
-Educational e-voting prototype for the fictional Democracy Land Electoral Commission (DEC) hackathon. **Synthetic data only.** It is not an IEC service, a real election platform or a certified voting system.
+A production-oriented **mock-election prototype** for the fictional Democracy Land Electoral Commission (DEC) hackathon. Synthetic data only; never enter a real national ID. This is not a real election system or an IEC service.
 
 Team: Matome Tjale ([@itumeleng-itu](https://github.com/itumeleng-itu)) and Kgodiso Lebese ([@kgodisoLeonard](https://github.com/kgodisoLeonard)).
 
-- `backend/` — independently deployable Java API and PostgreSQL storage.
-- `frontend/` — independently served JavaScript UI, with CivicCipher's green-and-navy theme.
-- `deploy/` — deployment configuration.
-- `tests/` — integration checks.
-- `docs/` — requirements, architecture, operational and setup documentation.
+## What is included
 
-The DEC scope takes priority. South African wards and parties are a future extension requiring separate verified datasets and approval.
+- Separate Java 21 API and PostgreSQL backend; independent JavaScript frontend with accessible, shadcn-inspired CSS components in CivicCipher navy and green. The UI does not require React or third-party runtime packages.
+- DEC terminal: 100 generated mock voters, four provinces and four fictional parties, with private import support for the supplied DEC resource data.
+- Registry eligibility, configurable mock terminal province, one ballot, transactional duplicate prevention, role isolation.
+- Ten generated analyst accounts, optional CivicCipher admin, live provincial and overall counts, rank, participation and reconciliation.
+- PostgreSQL persistent storage, separate ballot and participation records, hashed account passwords, expiring sessions, guarded requests.
+- CI builds and tests both services, runs a PostgreSQL integration/persistence job, and publishes separate GHCR images. Manual private-staging deployment is configured, not activated.
+
+## Quick start (Docker Compose)
+
+1. Install Docker Desktop or Docker Engine with Compose.
+2. Copy `.env.example` to `.env`. Set `DB_PASSWORD`, `ID_PEPPER` (32+ random characters), and a unique `DEMO_ANALYST_PASSWORD` (12+ characters). Optionally set `ADMIN_ID` (eight digits, distinct from generated analyst IDs) and `ADMIN_PASSWORD`. Keep .env private.
+3. Run from the repository root:
+   ```sh
+   mkdir -p private-data
+   docker compose up --build
+   ```
+4. Open **http://localhost:3000**. PostgreSQL and Java stay private inside Compose.
+5. Generate synthetic fixture credentials with `python tests/fixture_ids.py`. Generated analyst IDs are 90000001–90000010; use your configured password. The generated voter IDs are mock-only. Do not use credentials from a real election or real identity number.
+
+`docker compose down` retains the local DB. Do not delete the volume unless intentionally resetting disposable data.
+
+For the supplied hackathon CSV import, private staging, database creation, TLS, hosting and GitHub environment secrets, follow [Deployment guide](docs/DEPLOYMENT.md).
+
+## Repository structure
+
+```
+backend/                 Java 21 API, JDBC repository, SQL schema, Dockerfile
+frontend/                JavaScript components, CSS, dev proxy, independent Dockerfile
+tests/                   Java/HTTP/frontend contract checks, fixture generator
+deploy/                  Staging release configuration (no actual secrets)
+.github/workflows/       CI, GHCR publishing, manual SSH staging rollout
+docs/                    Requirements, architecture and setup
+```
+
+## Source development (two terminal windows)
+
+With JDK 21 and Maven:
+```sh
+cd backend
+mvn package
+# Bash only: use a password unique to your local disposable demo
+STORAGE=memory DATA_MODE=generated DEMO_ANALYST_PASSWORD=your-local-random-password java -jar target/dec-api.jar
+```
+
+In a second terminal with Node 22+:
+```sh
+cd frontend
+npm run dev
+```
+
+Visit http://localhost:3000. Memory mode is deliberately loopback-only and resets on shutdown. For Windows, set environment variables with `$env:NAME="value"` before the Java command. Use Docker Compose for persistent PostgreSQL.
+
+## API contract
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | /health | Readiness and storage mode |
+| GET | /api/v1/context | Fictional provinces/parties and fixture configuration |
+| GET | /api/v1/session | Current role and voter participation status |
+| POST | /api/v1/voter/verify | Registry and province check |
+| POST | /api/v1/ballot | Submit one mock party choice (voter only) |
+| POST | /api/v1/analyst/login | Analyst or optional admin sign-in |
+| GET | /api/v1/results?province=ALL | Five aggregate views (analyst/admin only) |
+| POST | /api/v1/logout | Revoke session |
+
+POST requests require JSON and the `X-CivicCipher-Request: 1` header. Sessions use HttpOnly cookies; no IDs or tokens in browser storage. A voter and analyst cannot use each other's restricted endpoints.
+
+## Testing
+
+With a full JDK, Node 22+ and Python 3, run `bash tests/local-test.sh` for Java core, frontend checks and memory HTTP smoke tests. The PostgreSQL CI job additionally starts the real containers and tests HTTP through Nginx, persistence on restart and frontend wiring. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+
+## Current limits
+
+The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. The Luhn check applies to generated fixture IDs; 92 supplied IDs do not pass it, so import uses the exact private registry. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
+
+Restrict use to educational mock demonstrations, private infrastructure, and synthetic records.
