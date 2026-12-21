@@ -1,0 +1,52 @@
+name: civiccipher-dec
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: civiccipher
+      POSTGRES_USER: civiccipher
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U civiccipher -d civiccipher"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+    restart: unless-stopped
+  backend:
+    build: ./backend
+    environment:
+      STORAGE: postgresql
+      JDBC_URL: jdbc:postgresql://db:5432/civiccipher?connectTimeout=5&socketTimeout=15
+      DB_USER: civiccipher
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      ID_PEPPER: ${ID_PEPPER:?Set ID_PEPPER}
+      DATA_MODE: ${DATA_MODE:-generated}
+      DATA_DIR: /run/dec-data
+      DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:-}
+      ADMIN_ID: ${ADMIN_ID:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    volumes:
+      - ./private-data:/run/dec-data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  database:

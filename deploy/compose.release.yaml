@@ -1,0 +1,33 @@
+name: civiccipher-dec-staging
+services:
+  backend:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}-backend:${RELEASE_TAG:?Set RELEASE_TAG}
+    environment:
+      STORAGE: postgresql
+      JDBC_URL: ${JDBC_URL:?Set JDBC_URL}
+      DB_USER: ${DB_USER:?Set DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      ID_PEPPER: ${ID_PEPPER:?Set ID_PEPPER}
+      DATA_MODE: ${DATA_MODE:-import}
+      DATA_DIR: /run/dec-data
+      DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:-}
+      ADMIN_ID: ${ADMIN_ID:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: "true"
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set HTTPS origin}
+    volumes:
+      - ./private-data:/run/dec-data:ro
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  frontend:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}-frontend:${RELEASE_TAG:?Set RELEASE_TAG}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
