@@ -1,5 +1,5 @@
 """Black-box tests for a fresh generated mock election; never run on a shared deployment."""
-import concurrent.futures, http.cookiejar, json, os, urllib.error, urllib.request
+import concurrent.futures, http.cookiejar, json, os, time, urllib.error, urllib.request
 
 BASE=os.environ.get("BASE_URL","http://127.0.0.1:8080").rstrip("/")
 PASSWORD=os.environ["DEMO_ANALYST_PASSWORD"]
@@ -29,11 +29,27 @@ guest=client()
 context=request(guest,"/api/v1/context")
 assert context["simulation"] and context["checksumRequired"] and len(context["provinces"])==len(context["parties"])==4
 assert request(guest,"/health")["status"]=="ok"
+assert context["electionSchedule"]["phase"]=="REGISTRATION_OPEN"
+request(guest,"/api/v1/voter/verify",{"id":mock_id(1),"province":"BALLOTIA"},expect=409)
+request(guest,"/api/v1/voter/register",{"id":"123","province":"BALLOTIA"},expect=400)
+request(guest,"/api/v1/voter/register",{"id":mock_id(1000),"province":"BALLOTIA"},expect=404)
+request(guest,"/api/v1/voter/register",{"id":mock_id(2),"province":"VOTARA"},expect=403)
+for serial,province in [(1,"BALLOTIA"),(2,"BALLOTIA"),(26,"LIBERIA"),(51,"VOTARA"),(76,"FRANCHISIA")]:
+    assert request(guest,"/api/v1/voter/register",{"id":mock_id(serial),"province":province})["registered"]
+request(guest,"/api/v1/voter/register",{"id":mock_id(2),"province":"BALLOTIA"},expect=409)
+assert request(guest,"/api/v1/session")["role"]=="GUEST"
+print("Registration checks passed. Waiting for the voting window...",flush=True)
+deadline=time.monotonic()+300
+while request(guest,"/api/v1/context")["electionSchedule"]["phase"]!="VOTING_OPEN":
+    assert time.monotonic()<deadline,"Voting window did not open"
+    time.sleep(2)
+assert request(guest,"/api/v1/voter/register",{"id":mock_id(3),"province":"BALLOTIA"},expect=409)["code"]=="REGISTRATION_NOT_OPEN"
+assert request(guest,"/api/v1/voter/verify",{"id":mock_id(3),"province":"BALLOTIA"},expect=403)["code"]=="PRE_REGISTRATION_REQUIRED"
 request(guest,"/api/v1/results",expect=401)
 request(guest,"/api/v1/ballot",{"party":"RED"},expect=401)
 request(guest,"/api/v1/voter/verify",{"id":"123","province":"BALLOTIA"},expect=400)
 request(guest,"/api/v1/voter/verify",{"id":mock_id(1000),"province":"BALLOTIA"},expect=404)
-request(guest,"/api/v1/voter/verify",{"id":mock_id(1),"province":"VOTARA"},expect=403)
+request(guest,"/api/v1/voter/verify",{"id":mock_id(2),"province":"VOTARA"},expect=403)
 request(guest,"/api/v1/voter/verify",{"id":mock_id(1),"province":"BALLOTIA"},expect=403,guard=False)
 request(guest,"/api/v1/voter/verify",{"id":mock_id(1),"province":"BALLOTIA"},expect=403,extra_headers={"Origin":"https://invalid.example"})
 voters=[client() for _ in range(8)]
@@ -69,10 +85,10 @@ for province in PROVINCES:
     r=request(analyst,"/api/v1/results?province="+province)
     assert r["registered"]==25 and r["participated"]==r["ballots"]==1 and r["reconciled"] and len(r["parties"])==4
 overall=request(analyst,"/api/v1/results?province=ALL")
-assert overall["registered"]==100 and overall["participated"]==overall["ballots"]==4 and overall["reconciled"]
+assert overall["preRegistered"]==5 and overall["registered"]==100 and overall["participated"]==overall["ballots"]==4 and overall["reconciled"]
 assert [p["votes"] for p in overall["parties"]]==[1]*4 and [p["rank"] for p in overall["parties"]]==[1]*4
 # The reporting payload only has aggregate keys, no identity fields.
-assert set(overall)=={"scope","registered","participated","ballots","turnout","reconciled","parties","provinces","asOf"}
+assert set(overall)=={"scope","registered","preRegistered","participated","ballots","turnout","reconciled","parties","provinces","asOf"}
 assert all(set(p)=={"code","name","color","votes","rank"} for p in overall["parties"])
 request(analyst,"/api/v1/logout",{});request(analyst,"/api/v1/results",expect=401)
 if os.environ.get("ADMIN_ID"):

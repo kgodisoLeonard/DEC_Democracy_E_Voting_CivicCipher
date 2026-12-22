@@ -66,8 +66,10 @@ final class PostgresStore implements Store {
         });
     }
     public Voter voter(String key)throws Exception{
-        return withConnection(c->{try(var ps=statement(c,"SELECT province,voted FROM voters WHERE voter_key=?",key);var rs=ps.executeQuery()){
-            return rs.next()?new Voter(key,Province.valueOf(rs.getString(1)),rs.getBoolean(2)):null;
+        return withConnection(c->{try(var ps=statement(c,"SELECT province,voted,registered_at FROM voters WHERE voter_key=?",key);var rs=ps.executeQuery()){
+            if(!rs.next())return null;
+            Timestamp registered=rs.getTimestamp(3);
+            return new Voter(key,Province.valueOf(rs.getString(1)),rs.getBoolean(2),registered==null?null:registered.toInstant());
         }});
     }
     public Account account(String key)throws Exception{
@@ -89,12 +91,33 @@ final class PostgresStore implements Store {
     public void deleteSession(String digest)throws Exception{
         withConnection(c->{update(c,"DELETE FROM sessions WHERE digest=?",digest);return null;});
     }
-    public boolean cast(String key,Province province,Party party)throws Exception{
+    public boolean register(String key,Province province,ElectionSchedule schedule)throws Exception{
+        if(!schedule.configured())return false;
         return withConnection(c->{
             c.setAutoCommit(false);
             try{
-                // PostgreSQL locks the matching row. Concurrent transactions recheck "NOT voted".
-                int changed=update(c,"UPDATE voters SET voted=true WHERE voter_key=? AND province=? AND NOT voted",key,province.name());
+                // Lock the same voter row before consulting the database clock; a concurrent
+                // registration/cast cannot race the deadline or activate the key twice.
+                try(var ps=statement(c,"SELECT voter_key FROM voters WHERE voter_key=? FOR UPDATE",key);var rs=ps.executeQuery()){
+                    if(!rs.next()){c.rollback();return false;}
+                }
+                int changed=update(c,"WITH t AS (SELECT clock_timestamp() AS n) UPDATE voters SET registered_at=t.n FROM t WHERE voter_key=? AND province=? AND NOT voted AND registered_at IS NULL AND t.n>=? AND t.n<?",
+                    key,province.name(),Timestamp.from(schedule.registrationOpens()),Timestamp.from(schedule.registrationCloses()));
+                c.commit();return changed==1;
+            }catch(Exception e){c.rollback();throw e;}
+        });
+    }
+    public boolean cast(String key,Province province,Party party,ElectionSchedule schedule)throws Exception{
+        if(!schedule.configured())return false;
+        return withConnection(c->{
+            c.setAutoCommit(false);
+            try{
+                // Lock and recheck the registration and voting deadlines within the ballot transaction.
+                try(var ps=statement(c,"SELECT voter_key FROM voters WHERE voter_key=? FOR UPDATE",key);var rs=ps.executeQuery()){
+                    if(!rs.next()){c.rollback();return false;}
+                }
+                int changed=update(c,"WITH t AS (SELECT clock_timestamp() AS n) UPDATE voters SET voted=true FROM t WHERE voter_key=? AND province=? AND NOT voted AND registered_at>=? AND registered_at<? AND t.n>=? AND t.n<?",
+                    key,province.name(),Timestamp.from(schedule.registrationOpens()),Timestamp.from(schedule.registrationCloses()),Timestamp.from(schedule.votingOpens()),Timestamp.from(schedule.votingCloses()));
                 if(changed!=1){c.rollback();return false;}
                 update(c,"INSERT INTO ballots(id,province,party) VALUES (?,?,?)",UUID.randomUUID(),province.name(),party.name());
                 c.commit();return true;
@@ -105,21 +128,21 @@ final class PostgresStore implements Store {
         return withConnection(c->{
             var totals=new EnumMap<Province,long[]>(Province.class);
             var parties=new EnumMap<Province,EnumMap<Party,Long>>(Province.class);
-            for(var p:Province.values())if(scope==null||p==scope){totals.put(p,new long[2]);parties.put(p,new EnumMap<>(Party.class));}
+            for(var p:Province.values())if(scope==null||p==scope){totals.put(p,new long[3]);parties.put(p,new EnumMap<>(Party.class));}
             c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             c.setReadOnly(true);c.setAutoCommit(false);
             try{
                 String condition=scope==null?"":" WHERE province=?";
                 Object[] args=scope==null?new Object[]{}:new Object[]{scope.name()};
-                try(var ps=statement(c,"SELECT province,count(*),count(*) FILTER (WHERE voted) FROM voters"+condition+" GROUP BY province",args);var rs=ps.executeQuery()){
-                    while(rs.next())totals.put(Province.valueOf(rs.getString(1)),new long[]{rs.getLong(2),rs.getLong(3)});
+                try(var ps=statement(c,"SELECT province,count(*),count(*) FILTER (WHERE registered_at IS NOT NULL),count(*) FILTER (WHERE voted) FROM voters"+condition+" GROUP BY province",args);var rs=ps.executeQuery()){
+                    while(rs.next())totals.put(Province.valueOf(rs.getString(1)),new long[]{rs.getLong(2),rs.getLong(3),rs.getLong(4)});
                 }
                 try(var ps=statement(c,"SELECT province,party,count(*) FROM ballots"+condition+" GROUP BY province,party",args);var rs=ps.executeQuery()){
                     while(rs.next())parties.get(Province.valueOf(rs.getString(1))).put(Party.valueOf(rs.getString(2)),rs.getLong(3));
                 }
                 List<Row> rows=new ArrayList<>();
                 for(var p:Province.values())if(totals.containsKey(p)){
-                    long[] n=totals.get(p);rows.add(new Row(p,n[0],n[1],Map.copyOf(parties.get(p))));
+                    long[] n=totals.get(p);rows.add(new Row(p,n[0],n[1],n[2],Map.copyOf(parties.get(p))));
                 }
                 c.commit();return rows;
             }catch(Exception e){c.rollback();throw e;}

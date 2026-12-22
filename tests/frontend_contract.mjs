@@ -69,6 +69,7 @@ try{
  await byTag("form").trigger("submit");
  await waitFor(()=>root.textContent.includes("Party results"));
  assert.match(root.textContent,/Registered voters/);
+ assert.match(root.textContent,/Pre-registered/);
  byId("results-region").value="BALLOTIA";await byId("results-region").trigger("change");
  await waitFor(()=>root.textContent.includes("25"));
  globalThis.location.pathname="/";

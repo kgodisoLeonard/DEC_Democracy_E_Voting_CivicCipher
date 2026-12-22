@@ -10,6 +10,10 @@ javac --release 21 -encoding UTF-8 -cp backend/target/classes -d backend/target/
 java -ea -cp backend/target/classes:backend/target/test-classes org.civiccipher.CoreTests
 (cd frontend && npm run check && npm test && npm run build)
 export STORAGE=memory DATA_MODE=generated DEMO_ANALYST_PASSWORD='local-ci-fixture-password' ADMIN_ID=99999999 ADMIN_PASSWORD='local-ci-admin-password' PORT=18080 BIND=127.0.0.1
+# Configure a fresh isolated test election.
+set -a
+eval "$(python3 tests/schedule_fixture.py --format env)"
+set +a
 # These are ephemeral test-only passwords and must never be used on deployments.
 java -cp backend/target/classes org.civiccipher.App > backend/target/test-api.log 2>&1 &
 pid=$!
