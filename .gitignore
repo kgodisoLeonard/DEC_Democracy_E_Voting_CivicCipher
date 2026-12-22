@@ -32,3 +32,5 @@ analysts.csv
 *.py[cod]
 .venv/
 Thumbs.db
+
+.vercel/

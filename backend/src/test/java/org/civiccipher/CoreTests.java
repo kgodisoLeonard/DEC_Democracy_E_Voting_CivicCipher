@@ -81,6 +81,15 @@ public final class CoreTests {
         }finally{
             Files.deleteIfExists(dir.resolve("voters.csv"));Files.deleteIfExists(dir.resolve("analysts.csv"));Files.deleteIfExists(dir);
         }
+        var reviewCfg=Config.from(Map.of("STORAGE","memory","DEMO_ANALYST_PASSWORD","local-test-only-123","ID_PEPPER",pepper,"APP_REVIEW_PASSWORD","local-reviewer-fixture-password"));
+        var gate=new ReviewerGate(reviewCfg);
+        assert gate.enabled() && gate.authenticate("reviewer","local-reviewer-fixture-password");
+        assert !gate.authenticate("wrong","local-reviewer-fixture-password");
+        String reviewToken=gate.create(t);
+        assert gate.valid(reviewToken,t);
+        assert !gate.valid(reviewToken,t.plusSeconds(1800));
+        assert !gate.valid(reviewToken.substring(0,reviewToken.length()-1)+(reviewToken.endsWith("a")?"b":"a"),t);
+        assertions+=5;
         System.out.println("Core assertions passed: "+assertions);
     }
 }

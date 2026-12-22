@@ -15,6 +15,7 @@ public final class App {
     private static final int SESSION_SECONDS=1800;
     private final Store store;
     private final Config cfg;
+    private final ReviewerGate reviewer;
     private final Semaphore capacity=new Semaphore(64);
     private final Semaphore passwordCapacity=new Semaphore(8);
     private final RateLimiter limiter=new RateLimiter(20_000);
@@ -24,7 +25,7 @@ public final class App {
         final Problem problem;
         Failure(int status,String code,String detail){super(detail);problem=new Problem(status,code,detail);}
     }
-    App(Config cfg,Store store){this.cfg=cfg;this.store=store;}
+    App(Config cfg,Store store){this.cfg=cfg;this.store=store;this.reviewer=new ReviewerGate(cfg);}
     public static void main(String[] args)throws Exception {
         Config cfg=Config.from(System.getenv());
         Store store=cfg.storage().equals("memory")?new MemoryStore(Dataset.load(cfg)):new PostgresStore(cfg);
@@ -53,11 +54,20 @@ public final class App {
                 send(x,200,Map.of("status","ok","simulation",true,"storage",cfg.storage()));return;
             }
             if(method.equals("POST"))validateMutation(x);
+            if(path.equals("/api/v1/reviewer/login")&&method.equals("POST")){
+                send(x,200,reviewLogin(x,body(x)));return;
+            }
+            if(path.equals("/api/v1/reviewer/logout")&&method.equals("POST")){
+                Session current=currentSession(x);
+                logout(x,current);reviewer.clear(x);
+                send(x,200,Map.of("ok",true));return;
+            }
+            if(!reviewer.allowed(x))throw new Failure(401,"REVIEW_REQUIRED","Sign in to the private review portal.");
             Session session=currentSession(x);
             Object response=switch(method+" "+path){
                 case "GET /api/v1/context" -> Map.of("simulation",true,"storage",cfg.storage(),"dataMode",cfg.dataMode(),
                     "checksumRequired",cfg.enforceLuhn(),"provinces",Arrays.stream(Province.values()).map(Province::json).toList(),
-                    "parties",Arrays.stream(Party.values()).map(Party::json).toList(),"electionSchedule",cfg.schedule().json(Instant.now()));
+                    "parties",Arrays.stream(Party.values()).map(Party::json).toList(),"electionSchedule",cfg.schedule().json(Instant.now()),"reviewerEnabled",reviewer.enabled());
                 case "GET /api/v1/session" -> sessionDetails(session);
                 case "POST /api/v1/voter/register" -> registerVoter(x,session,body(x));
                 case "POST /api/v1/voter/verify" -> verifyVoter(x,session,body(x));
@@ -160,6 +170,17 @@ public final class App {
             x.getResponseHeaders().set("Retry-After","60");
             throw new Failure(429,"RATE_LIMIT","Too many attempts. Please wait and try again.");
         }
+    }
+    private Object reviewLogin(HttpExchange x,Map<String,Object> b)throws Exception{
+        if(!reviewer.enabled())throw new Failure(404,"NOT_FOUND","Reviewer sign in is not enabled.");
+        only(b,"username","password");
+        String user=string(b,"username",64),password=string(b,"password",128);
+        rate(x,"reviewer-login",12,300);
+        if(!passwordCapacity.tryAcquire())throw new Failure(503,"BUSY","Sign-in service busy.");
+        try{
+            if(!reviewer.authenticate(user,password))throw new Failure(401,"REVIEW_INVALID","Invalid reviewer username or password.");
+            logout(x,currentSession(x));reviewer.issue(x);return Map.of("ok",true);
+        }finally{passwordCapacity.release();}
     }
     private void requirePhase(ElectionSchedule.Phase phase,String code,String message){
         if(cfg.schedule().phase(Instant.now())!=phase)throw new Failure(409,code,message);

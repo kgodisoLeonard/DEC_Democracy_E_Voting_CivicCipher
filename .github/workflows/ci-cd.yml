@@ -143,9 +143,47 @@ jobs:
           test "$(curl -su reviewer:ci-reviewer-fixture -o /dev/null -w '%{http_code}' "$base/api/v1/results")" = 401
       - if: failure()
         run: docker logs render-check || true
+  vercel-image:
+    runs-on: ubuntu-latest
+    env:
+      APP_REVIEW_PASSWORD: ci-reviewer-fixture-only
+      DEMO_ANALYST_PASSWORD: ci-analyst-fixture
+      BASE_URL: http://127.0.0.1:18081
+      PUBLIC_ORIGIN: http://127.0.0.1:18081
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build Vercel container
+        run: docker build -t civic-vercel .
+      - name: Check branded gate with disposable generated in-memory API
+        run: |
+          set -euo pipefail
+          # Only the test container uses memory storage and HTTP cookies.
+          sed -e 's/STORAGE=postgresql DATA_MODE=import COOKIE_SECURE=true/STORAGE=memory DATA_MODE=generated COOKIE_SECURE=false/' \
+              -e '/^unset ADMIN_ID/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
+              deploy/vercel-start.sh > "$RUNNER_TEMP/vercel-ci-start.sh"
+          chmod 644 "$RUNNER_TEMP/vercel-ci-start.sh"
+          docker run -d --name civic-vercel-check -p 127.0.0.1:18081:8080 \
+            -v "$RUNNER_TEMP/vercel-ci-start.sh:/app/vercel-start.sh:ro" \
+            -e PORT=8080 -e PUBLIC_ORIGIN -e APP_REVIEW_PASSWORD \
+            -e POOLER_HOST=ci.pooler.supabase.com -e DB_USER=postgres.abcdefghijklmnopqrst \
+            -e DB_PASSWORD=fixture -e ID_PEPPER=ci-only-not-a-real-registry-secret civic-vercel
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$BASE_URL/health" | grep -q memory
+          curl -fsS "$BASE_URL/" | grep -q CivicCipher
+          curl -fsS "$BASE_URL/staff" | grep -q CivicCipher
+          curl -fsS "$BASE_URL/assets/cradle-of-choice.webp" -o /tmp/cradle.webp
+          test -s /tmp/cradle.webp
+          python3 tests/reviewer_gate_test.py
+          REVIEW_GATE_UI_ONLY=1 node tests/frontend_contract.mjs
+      - if: always()
+        run: docker logs civic-vercel-check || true
+      - if: always()
+        run: docker rm -f civic-vercel-check || true
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [core, postgres, render-image]
+    needs: [core, postgres, render-image, vercel-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
