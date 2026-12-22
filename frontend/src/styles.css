@@ -111,3 +111,14 @@ progress::-webkit-progress-bar{background:#e9eff0;border-radius:5px}progress::-w
  .auth-map-brand strong{font-size:19px}.auth-map-caption h2{font-size:1.9rem}
  .auth-panel{padding:30px 24px}.auth-panel-inner{max-width:480px}
 }
+
+/* Staff election settings retain the original CivicCipher visual system. */
+.staff-heading-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.schedule-status-grid,.schedule-edit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.schedule-status{display:grid;gap:10px;align-content:start}.schedule-status p{font-size:.82rem;font-weight:600}
+.schedule-status strong{font-size:1.55rem;letter-spacing:-.04em}.schedule-status .badge{justify-self:start}
+.schedule-state{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.schedule-edit-grid input:disabled{background:#f1f4f3;color:var(--muted);cursor:not-allowed}
+.schedule-confirmation:not(:empty){display:grid;gap:12px;margin-top:16px}
+.schedule-actions{flex-wrap:wrap}
+@media(max-width:700px){.staff-heading-actions{justify-content:flex-start}.schedule-status-grid,.schedule-edit-grid{grid-template-columns:1fr}}

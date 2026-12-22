@@ -51,7 +51,7 @@ function generated(n){
  return Array.from({length:10},(_,i)=>prefix+i).find(s=>[...s].reverse().reduce((sum,x,i)=>sum+(i%2?+x*2>9?+x*2-9:+x*2:+x),0)%10===0);
 }
 try{
- globalThis.location={pathname:"/"};
+ globalThis.location={pathname:process.env.SCHEDULE_UI_ONLY==="1"?"/staff":"/"};
  await import("../frontend/src/app.js");
  if(process.env.REGISTRATION_UI_ONLY==="1"){
    await waitFor(()=>root.textContent.includes("Register your voter ID"));
@@ -70,6 +70,35 @@ try{
    console.log("Registration UI passed");
    process.exit(0);
  }
+ if(process.env.SCHEDULE_UI_ONLY==="1"){
+   await waitFor(()=>root.textContent.includes("Analyst sign in"));
+   byId("analyst-id").value="90000001";byId("password").value=process.env.DEMO_ANALYST_PASSWORD;
+   await byTag("form").trigger("submit");
+   await waitFor(()=>root.textContent.includes("Party results"));
+   assert.doesNotMatch(root.textContent,/Election settings/);
+   await selectors.get("#sign-out").trigger("click");
+   byId("analyst-id").value=process.env.ADMIN_ID;byId("password").value=process.env.ADMIN_PASSWORD;
+   await byTag("form").trigger("submit");
+   await waitFor(()=>root.textContent.includes("Party results"));
+   await byId("election-settings").trigger("click");
+   await waitFor(()=>root.textContent.includes("Manage election schedule"));
+   assert.match(root.textContent,/Not configured/);
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/Election schedule saved/);
+   assert.match(root.textContent,/Version 1/);
+   for(const action of ["Open registration now","Close registration now","Open voting now","Close voting now"]){
+     assert.equal(byId("schedule-quick-action").textContent,action);
+     await byId("schedule-quick-action").trigger("click");
+     await byId("confirm-schedule-action").trigger("click");
+     assert.match(root.textContent,/Election status updated/);
+   }
+   assert.match(root.textContent,/Election ended/);
+   assert.equal(byId("save-schedule").disabled,true);
+   assert.match(root.textContent,/cannot be reopened/);
+   console.log("Staff settings UI contract passed: analyst restriction, admin schedule form, four confirmed phase actions and final closure.");
+   process.exit(0);
+ }
+
  if(process.env.REVIEW_GATE_UI_ONLY==="1"){
    await waitFor(()=>root.textContent.includes("Welcome to CivicCipher"));
    byId("review-username").value="reviewer";

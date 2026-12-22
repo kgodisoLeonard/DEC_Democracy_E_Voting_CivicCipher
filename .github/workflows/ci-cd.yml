@@ -57,8 +57,39 @@ jobs:
           done
           curl -fsS "$BASE_URL/health"
           python3 tests/integration_test.py
+      - name: Staff settings lifecycle (isolated unscheduled election)
+        env:
+          STORAGE: memory
+          DATA_MODE: generated
+          DEMO_ANALYST_PASSWORD: local-ci-fixture-password
+          ADMIN_ID: '99999999'
+          ADMIN_PASSWORD: local-ci-admin-password
+          BIND: 127.0.0.1
+          PORT: '18082'
+          BASE_URL: http://127.0.0.1:18082
+        run: |
+          java -jar backend/target/dec-api.jar > /tmp/dec-settings.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS "$BASE_URL/health"; then break; fi
+            sleep 1
+          done
+          curl -fsS "$BASE_URL/health"
+          python3 tests/schedule_settings_test.py
+          kill "$pid"
+          wait "$pid" || true
+          # A second disposable instance exercises the browser event wiring from UNSCHEDULED.
+          java -jar backend/target/dec-api.jar > /tmp/dec-settings-ui.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            if curl -fsS "$BASE_URL/health"; then break; fi
+            sleep 1
+          done
+          curl -fsS "$BASE_URL/health"
+          SCHEDULE_UI_ONLY=1 node tests/frontend_contract.mjs
       - if: failure()
-        run: cat /tmp/dec-api.log || true
+        run: cat /tmp/dec-api.log /tmp/dec-settings.log /tmp/dec-settings-ui.log || true
   postgres:
     runs-on: ubuntu-latest
     env:
@@ -107,7 +138,11 @@ jobs:
           with client.open(base+"/api/v1/results") as r:
               result=json.load(r)
           assert result["ballots"]==4 and result["preRegistered"]==6 and result["reconciled"]
+          with client.open(base+"/api/v1/context") as r:
+              schedule=json.load(r)["electionSchedule"]
+          assert schedule["version"]==1 and schedule["phase"]=="VOTING_OPEN"
           PY
+          test "$(docker compose exec -T db psql -U civiccipher -d civiccipher -Atc 'SELECT count(*) FROM election_schedule_audit WHERE version=1')" = 1
       - name: Frontend event wiring against persistent mock API
         run: node tests/frontend_contract.mjs
       - if: always()
@@ -162,7 +197,7 @@ jobs:
           set -euo pipefail
           # Only the test container uses memory storage and HTTP cookies.
           sed -e 's/STORAGE=postgresql DATA_MODE=import COOKIE_SECURE=true/STORAGE=memory DATA_MODE=generated COOKIE_SECURE=false/' \
-              -e '/^unset ADMIN_ID/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
+              -e '/^unset DEMO_ANALYST_PASSWORD/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
               deploy/vercel-start.sh > "$RUNNER_TEMP/vercel-ci-start.sh"
           chmod 644 "$RUNNER_TEMP/vercel-ci-start.sh"
           docker run -d --name civic-vercel-check -p 127.0.0.1:18081:8080 \

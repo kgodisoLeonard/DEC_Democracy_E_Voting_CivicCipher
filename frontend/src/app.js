@@ -177,19 +177,19 @@ function renderConfirmation(){
       button("Finish and return to terminal",{className:"button button-primary",onClick:logout})));
 }
 function renderAnalystLogin(){
-  const id=el("input",{id:"analyst-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{8}",maxlength:"8",autocomplete:"username",required:true,placeholder:"8-digit analyst ID"});
+  const id=el("input",{id:"analyst-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{8}",maxlength:"8",autocomplete:"username",required:true,placeholder:"8-digit staff ID"});
   const pass=el("input",{id:"password",name:"password",type:"password",maxlength:"256",autocomplete:"current-password",required:true,placeholder:"Password"});
   const submit=button("Sign in",{type:"submit",className:"button button-primary button-full"});
   const feedback=emptyStatus();
-  const form=el("form",{className:"form-stack"},field("Analyst ID",id),field("Password",pass),submit,feedback);
+  const form=el("form",{className:"form-stack"},field("Staff ID",id),field("Password",pass),submit,feedback);
   form.addEventListener("submit",async event=>{
     event.preventDefault();submit.disabled=true;submit.textContent="Signing in…";feedback.replaceChildren();
     try{session=await api("/api/v1/analyst/login",{method:"POST",body:{id:id.value,password:pass.value}});pass.value="";scope="ALL";render();root.focus();}
     catch(error){replaceStatus(feedback,error.message);pass.value="";}
     finally{submit.disabled=false;submit.textContent="Sign in";}
   });
-  authLayout("Analyst sign in","Access election reports using your DEC analyst ID and password.",form,
-    notice("Authorised staff can view combined voting and participation statistics."));
+  authLayout("Analyst sign in","Sign in with your DEC staff ID and password.",form,
+    notice("Analysts view combined statistics. Administrators can also manage election dates."));
 
 }
 function metric(label,value,detail){
@@ -239,10 +239,108 @@ function renderDashboard(){
   }
   select.addEventListener("change",()=>{scope=select.value;reportNode.replaceChildren();status.textContent="Loading results…";load(true);});
   refresh.addEventListener("click",()=>load(true));
-  root.replaceChildren(heading("Election analytics","Monitor participation and party totals.",badge(session.role==="ADMIN"?"CMS administrator":"Authorised analyst","success")),
+  root.replaceChildren(heading("Election analytics","Monitor participation and party totals.",el("div",{className:"staff-heading-actions"},badge(session.role==="ADMIN"?"CMS administrator":"Authorised analyst","success"),
+      session.role==="ADMIN"?button("Election settings",{id:"election-settings",className:"button button-primary",onClick:renderScheduleSettings}):null)),
     el("div",{className:"card dashboard-toolbar"},field("Result view",select),el("div",{className:"toolbar-actions"},status,refresh)),reportNode);
   load();poll=setInterval(()=>{if(!document.hidden)load();},3000);
 }
+const scheduleFields=[
+  ["registrationOpensAt","Registration opens"],["registrationClosesAt","Registration closes"],
+  ["votingOpensAt","Voting opens"],["votingClosesAt","Voting closes"]
+];
+const phaseLabels={UNSCHEDULED:"Not configured",BEFORE_REGISTRATION:"Scheduled",REGISTRATION_OPEN:"Registration open",
+  REGISTRATION_CLOSED:"Registration closed",VOTING_OPEN:"Voting open",ELECTION_CLOSED:"Election ended"};
+const quickActions={
+  BEFORE_REGISTRATION:["OPEN_REGISTRATION","Open registration now","Open the voter registration panel immediately?"],
+  REGISTRATION_OPEN:["CLOSE_REGISTRATION","Close registration now","Close registration now? New registrations will no longer be accepted."],
+  REGISTRATION_CLOSED:["OPEN_VOTING","Open voting now","Open voting now? Only eligible pre-registered voters can vote."],
+  VOTING_OPEN:["CLOSE_VOTING","Close voting now","Close voting now? This ends the election and cannot be undone."]
+};
+// SAST is UTC+02:00 year round. Never interpret the staff member's browser-local time.
+function sastInput(iso){return iso?new Date(Date.parse(iso)+7200000).toISOString().slice(0,19):"";}
+function scheduleDefault(anchor,index){
+  const offsets=[120000,3600000,7200000,10800000];
+  return sastInput(new Date(Date.parse(anchor)+offsets[index]).toISOString());
+}
+async function renderScheduleSettings(){
+  if(session.role!=="ADMIN")return;
+  stopPolling();const currentGeneration=generation;
+  breadcrumb.textContent="Election settings";
+  const back=button("Back to analytics",{className:"button button-outline",onClick:render});
+  const content=el("div",{className:"stack"},el("p",{className:"loading",role:"status"},"Loading election settings…"));
+  root.replaceChildren(heading("Election settings","Set the registration and voting windows for this demonstration.",back),content);
+  let state;
+  try{state=await api("/api/v1/admin/schedule");}
+  catch(error){
+    if(currentGeneration===generation)content.replaceChildren(notice(error.message,"error"),
+      button("Reload settings",{className:"button button-outline",onClick:renderScheduleSettings}));
+    return;
+  }
+  if(currentGeneration!==generation)return;
+  function draw(message){
+    const phase=state.phase,lockedCount={UNSCHEDULED:0,BEFORE_REGISTRATION:0,REGISTRATION_OPEN:1,REGISTRATION_CLOSED:2,VOTING_OPEN:3,ELECTION_CLOSED:4}[phase];
+    const feedback=emptyStatus(),confirmArea=el("div",{className:"schedule-confirmation"});
+    const inputs=scheduleFields.map(([key,label],i)=>{
+      const input=el("input",{id:"schedule-"+key,type:"datetime-local",step:"1",required:true,
+        value:sastInput(state[key])||scheduleDefault(state.serverTime,i),disabled:i<lockedCount});
+      return input;
+    });
+    const submit=button("Save schedule",{id:"save-schedule",type:"submit",className:"button button-primary",disabled:lockedCount===4});
+    const reload=button("Reload settings",{className:"button button-outline",onClick:renderScheduleSettings});
+    let busy=false;
+    const quick=quickActions[phase];
+    let quickButton=null;
+    async function change(payload){
+      if(busy)return;
+      busy=true;submit.disabled=true;if(quickButton)quickButton.disabled=true;feedback.replaceChildren();confirmArea.replaceChildren();
+      try{
+        const result=await api("/api/v1/admin/schedule",{method:"POST",body:{version:state.version,...payload}});
+        if(currentGeneration!==generation)return;
+        state=result;context={...context,electionSchedule:result};
+        draw(payload.action==="SAVE"?"Election schedule saved.":"Election status updated.");
+      }catch(error){
+        if(currentGeneration!==generation)return;
+        replaceStatus(feedback,error.message+(error.code==="SCHEDULE_CONFLICT"?" Reload the settings before trying again.":""));
+      }finally{busy=false;submit.disabled=lockedCount===4;if(quickButton)quickButton.disabled=false;}
+    }
+    if(quick){
+      quickButton=button(quick[1],{id:"schedule-quick-action",className:"button button-outline",onClick:()=>{
+        if(busy)return;
+        confirmArea.replaceChildren(notice(quick[2]),el("div",{className:"button-row"},
+          button("Cancel",{className:"button button-outline",onClick:()=>confirmArea.replaceChildren()}),
+          button("Confirm",{id:"confirm-schedule-action",className:"button button-primary",onClick:()=>change({action:quick[0]})})));
+      }});
+    }
+    const form=el("form",{className:"form-stack"},
+      el("div",{className:"schedule-edit-grid"},scheduleFields.map(([key,label],i)=>field(label,inputs[i],i<lockedCount?"Locked because this phase has started or ended.":null))),
+      el("div",{className:"button-row schedule-actions"},reload,submit),feedback);
+    form.addEventListener("submit",event=>{
+      event.preventDefault();if(busy||lockedCount===4)return;
+      const payload={action:"SAVE"};
+      for(let i=0;i<scheduleFields.length;i++){
+        const key=scheduleFields[i][0],value=inputs[i].value;
+        if(i<lockedCount){payload[key]=state[key];continue;}
+        if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)){replaceStatus(feedback,"Enter all four valid dates and times.");return;}
+        payload[key]=value===sastInput(state[key])?state[key]:value+"+02:00";
+      }
+      return change(payload);
+    });
+    const registrationStatus=phase==="REGISTRATION_OPEN"?"Open":lockedCount>=2?"Closed":"Not open";
+    const votingStatus=phase==="VOTING_OPEN"?"Open":phase==="ELECTION_CLOSED"?"Closed":"Not open";
+    content.replaceChildren(
+      el("div",{className:"schedule-status-grid"},
+        el("article",{className:"card schedule-status"},el("p",{},"Registration panel"),el("strong",{},registrationStatus),badge(registrationStatus,registrationStatus==="Open"?"success":"neutral")),
+        el("article",{className:"card schedule-status"},el("p",{},"Voting panel"),el("strong",{},votingStatus),badge(votingStatus,votingStatus==="Open"?"success":"neutral"))),
+      card("Manage election schedule","South African Standard Time (UTC+02:00). Dates are saved to the election database.",
+        el("div",{className:"schedule-state"},badge(phaseLabels[phase],["REGISTRATION_OPEN","VOTING_OPEN"].includes(phase)?"success":"neutral"),
+          el("small",{},"Version "+state.version)),
+        message?notice(message,"success"):null,form),
+      ...(quickButton?[card("Phase controls","Apply an immediate change to the published election schedule.",quickButton,confirmArea)]:[]),
+      notice(phase==="ELECTION_CLOSED"?"The election is complete. Completed voting cannot be reopened.":"Registration must close before voting opens. Changes cannot invalidate completed registration or reopen a closed phase."));
+  }
+  draw();
+}
+
 function render(){
   stopPolling();root.className="content";updateShell();
   if(session.role!=="GUEST" && (tab==="voter")!==(session.role==="VOTER")){
@@ -263,7 +361,7 @@ function render(){
       try{
         const updated=await api("/api/v1/context");
         if(currentGeneration!==generation)return;
-        const changed=updated.electionSchedule.phase!==context.electionSchedule.phase;
+        const changed=updated.electionSchedule.phase!==context.electionSchedule.phase||updated.electionSchedule.version!==context.electionSchedule.version;
         context=updated;
         setConnection(true,"Connected");
         if(changed)render();

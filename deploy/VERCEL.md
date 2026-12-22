@@ -14,7 +14,8 @@ Configure the production environment with `vercel env add NAME production`, ente
 - DB_PASSWORD: original database password
 - ID_PEPPER: exact original value used to import the existing demo voter roll
 - APP_REVIEW_PASSWORD: a fresh strong password (16–128 characters), not the exposed legacy reviewer password
-- REGISTRATION_OPENS_AT, REGISTRATION_CLOSES_AT, VOTING_OPENS_AT, VOTING_CLOSES_AT: all four ISO 8601 timestamps with explicit offsets; preserve an existing schedule when migrating the same election. Leave all four unset only for a locked/unconfigured demo. Do not change the dates for an ongoing election.
+- ADMIN_ID and ADMIN_PASSWORD: optional together; provision a dedicated eight-digit staff administrator (not an existing analyst). Choose a unique ID and a strong private password of at least 12 characters. Store the password as a production secret. On an initialized registry, startup adds the admin without replacing analysts or voters; changing the same admin's password revokes their sessions.
+- REGISTRATION_OPENS_AT, REGISTRATION_CLOSES_AT, VOTING_OPENS_AT, VOTING_CLOSES_AT: optional first-start seed, using four ISO 8601 timestamps with explicit offsets. After the database schedule row exists, these values do not overwrite it. Leave them unset for a new locked/unconfigured demo and use the staff settings below.
 - PUBLIC_ORIGIN: optionally override the canonical HTTPS origin; otherwise the server uses VERCEL_PROJECT_PRODUCTION_URL. Use the stable production alias in the browser, not a deployment-specific URL.
 
 Vercel image startup requires the existing initialized fictional import registry; it does not upload raw voter CSVs, reset the roll, or generate new production voters. The Supabase TLS CA is checksum-verified at build time. The Java API checks a secure, HTTP-only reviewer cookie and independently enforces staff/voter access. Reviewer tokens expire in 30 minutes; locking clears both cookies and deletes the current voter/staff session. A copied reviewer token remains valid until expiration, or until the shared review password is rotated. Authentication throttles are per container, so this design is for a small controlled demonstrator, not national scale.
@@ -30,3 +31,13 @@ Use the stable project URL, not a unique preview or deployment URL. Set `PUBLIC_
 Check `https://dec-democracy-e-voting-civic-cipher.vercel.app/health` and the API response code: `REVIEW_INVALID` = invalid reviewer credential; `CREDENTIALS` = invalid analyst credential; `ORIGIN` = URL and `PUBLIC_ORIGIN` disagree; `REVIEW_REQUIRED` after a successful login = missing/expired reviewer session. `NOT_READY` points to database availability. Preview deployments require separately configured preview secrets and must not be used against the shared registry for ballot tests.
 
 Reference: https://vercel.com/docs/functions/runtimes/container
+
+
+## Staff-managed election dates
+
+1. Set the administrator environment variables above before a production deploy, then sign in at `/staff` through the reviewer gate using the new eight-digit admin ID and password. Analysts remain read-only.
+2. Select **Election settings**, fill in the four South African Standard Time dates, and save. Registration must begin before it closes, voting must start at or after registration closes, and voting must close after it opens.
+3. Use the confirmed **Open registration now**, **Close registration now**, **Open voting now**, and **Close voting now** actions if immediate transitions are needed. Only the next valid action is available; the API rejects skipped phases and stale edits. Completed dates are locked. Closing voting is irreversible for this single-election demonstration.
+4. Voter terminals refresh the schedule automatically. No further Vercel redeploy is required for a date change.
+
+The startup migration creates a versioned singleton schedule and an audit table with row-level security, without deleting the existing dataset, accounts, registrations, or ballots. The database clock and transaction locks protect registration and voting against concurrent schedule changes. Do not run an older gateway against the same live demo database while staff-managed scheduling is being used.
