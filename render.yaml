@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: civiccipher
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/Render.Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: POOLER_HOST
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: ID_PEPPER
+        sync: false
+      - key: REVIEW_PASSWORD
+        sync: false

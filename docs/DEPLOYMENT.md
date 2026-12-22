@@ -1,5 +1,7 @@
 # Setup outside GitHub
 
+For password-protected hosting with the existing Supabase registry, follow [Private hosting](../deploy/HOSTING.md).
+
 The automated pipeline runs build and test jobs, then publishes two images to GitHub Container Registry (GHCR) for each successful main commit. Manual deployment is restricted to a staging environment. **Do not publish the mock election to the unrestricted public internet.** Use private staging, synthetic data, and access restrictions.
 
 ## 1. Local development

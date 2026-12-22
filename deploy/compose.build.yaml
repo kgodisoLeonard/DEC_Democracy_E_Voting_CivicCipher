@@ -1,0 +1,7 @@
+services:
+  backend:
+    build: ../backend
+    pull_policy: build
+  frontend:
+    build: ../frontend
+    pull_policy: build

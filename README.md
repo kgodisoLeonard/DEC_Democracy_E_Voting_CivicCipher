@@ -1,5 +1,7 @@
 # CivicCipher | VoteIntegrity SA
 
+[Render hosting guide](deploy/RENDER.md) | [Deploy to Render](https://render.com/deploy?repo=https://github.com/kgodisoLeonard/DEC_Democracy_E_Voting_CivicCipher)
+
 A production-oriented **mock-election prototype** for the fictional Democracy Land Electoral Commission (DEC) hackathon. Synthetic data only; never enter a real national ID. This is not a real election system or an IEC service.
 
 Team: Matome Tjale ([@itumeleng-itu](https://github.com/itumeleng-itu)) and Kgodiso Lebese ([@kgodisoLeonard](https://github.com/kgodisoLeonard)).

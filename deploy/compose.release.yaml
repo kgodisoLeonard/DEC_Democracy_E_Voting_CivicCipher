@@ -23,6 +23,12 @@ services:
     cap_drop: [ALL]
   frontend:
     image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}-frontend:${RELEASE_TAG:?Set RELEASE_TAG}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 12s
+      retries: 5
+      start_period: 15s
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
     depends_on:

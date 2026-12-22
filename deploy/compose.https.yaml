@@ -1,0 +1,21 @@
+services:
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set HTTPS origin}
+      REVIEW_USER: ${REVIEW_USER:?Set reviewer username}
+      REVIEW_HASH: ${REVIEW_HASH:?Set reviewer bcrypt hash}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - gateway_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+volumes:
+  certificates:
+  gateway_config:

@@ -1,0 +1,17 @@
+**
+!backend/
+!backend/pom.xml
+!backend/src/
+!backend/src/**
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/package.json
+!frontend/nginx.conf
+!frontend/scripts/
+!frontend/scripts/**
+!deploy/
+!deploy/render-start.sh
+.env*
+**/.env*
+**/private-data/

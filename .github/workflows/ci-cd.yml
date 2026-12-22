@@ -107,6 +107,35 @@ jobs:
         run: docker compose logs --tail=100
       - if: always()
         run: docker compose down -v
+  render-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Render image
+        run: docker build -f deploy/Render.Dockerfile -t civic-render .
+      - name: Check gateway with disposable in-memory API
+        run: |
+          set -euo pipefail
+          # Patch only this CI container's startup script. No database connection is made.
+          sed -e 's/STORAGE=postgresql DATA_MODE=import/STORAGE=memory DATA_MODE=generated/' \
+              -e '/^unset ADMIN_ID/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
+              deploy/render-start.sh > "$RUNNER_TEMP/ci-start.sh"
+          chmod 644 "$RUNNER_TEMP/ci-start.sh"
+          docker run -d --name render-check -p 127.0.0.1:10000:10000 \
+            -v "$RUNNER_TEMP/ci-start.sh:/app/render-start.sh:ro" \
+            -e PORT=10000 -e RENDER_EXTERNAL_URL=https://review.example.org \
+            -e POOLER_HOST=ci.pooler.supabase.com -e DB_USER=postgres.abcdefghijklmnopqrst \
+            -e DB_PASSWORD=fixture -e ID_PEPPER=ci-only-not-a-real-registry-secret \
+            -e REVIEW_PASSWORD=ci-reviewer-fixture civic-render
+          base=http://127.0.0.1:10000
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$base/health" | grep -q memory
+          for path in / /staff /api/v1/context; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' "$base$path")" = 401
+            curl -fsS -u reviewer:ci-reviewer-fixture "$base$path" >/dev/null
+          done
+          test "$(curl -su reviewer:ci-reviewer-fixture -o /dev/null -w '%{http_code}' "$base/api/v1/results")" = 401
+      - if: failure()
+        run: docker logs render-check || true
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [core, postgres]
