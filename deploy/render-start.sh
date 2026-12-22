@@ -11,7 +11,7 @@ umask 077
 export PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-${RENDER_EXTERNAL_URL:?Missing HTTPS origin}}"
 export JDBC_URL="jdbc:postgresql://$POOLER_HOST:5432/postgres?sslmode=verify-full&sslrootcert=/etc/supabase-ca.crt&connectTimeout=5&socketTimeout=15"
 export STORAGE=postgresql DATA_MODE=import COOKIE_SECURE=true BIND=127.0.0.1
-unset ADMIN_ID ADMIN_PASSWORD DEMO_ANALYST_PASSWORD
+unset DEMO_ANALYST_PASSWORD APP_REVIEW_PASSWORD
 work=$(mktemp -d)
 printf '%s\n' "$REVIEW_PASSWORD" | htpasswd -iBc -C 10 "$work/users" reviewer
 unset REVIEW_PASSWORD
@@ -42,7 +42,15 @@ sed -e "s/listen 8080;/listen $PORT;/" \
 nginx -t -c "$work/nginx.conf"
 PORT=8080 java -XX:MaxRAMPercentage=60 -jar /app/dec-api.jar &
 api=$!
-unset DB_PASSWORD ID_PEPPER JDBC_URL DB_USER
+unset DB_PASSWORD ID_PEPPER JDBC_URL DB_USER ADMIN_ID ADMIN_PASSWORD
+trap 'kill "$api" 2>/dev/null || true' EXIT
+trap 'exit 0' TERM INT
+deadline=$((SECONDS + 60))
+until curl -fs --connect-timeout 1 --max-time 5 http://127.0.0.1:8080/health >/dev/null; do
+  kill -0 "$api" 2>/dev/null || { echo 'Java exited before readiness'; exit 1; }
+  (( SECONDS < deadline )) || { echo 'Java readiness timed out'; exit 1; }
+  sleep 1
+done
 nginx -c "$work/nginx.conf" -g 'daemon off;' &
 ui=$!
 trap 'kill "$api" "$ui" 2>/dev/null || true' EXIT

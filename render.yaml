@@ -6,7 +6,8 @@ services:
     region: frankfurt
     dockerfilePath: ./deploy/Render.Dockerfile
     dockerContext: .
-    autoDeployTrigger: "off"
+    branch: main
+    autoDeployTrigger: checksPass
     healthCheckPath: /health
     envVars:
       - key: PORT
@@ -21,6 +22,8 @@ services:
         sync: false
       - key: REVIEW_PASSWORD
         sync: false
+      # Optional ADMIN_ID and ADMIN_PASSWORD may be set together in the dashboard.
+      # Existing database administrators do not need either variable.
       - key: REGISTRATION_OPENS_AT
         sync: false
       - key: REGISTRATION_CLOSES_AT

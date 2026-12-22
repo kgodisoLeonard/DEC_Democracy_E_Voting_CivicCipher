@@ -145,6 +145,24 @@ jobs:
           test "$(docker compose exec -T db psql -U civiccipher -d civiccipher -Atc 'SELECT count(*) FROM election_schedule_audit WHERE version=1')" = 1
       - name: Frontend event wiring against persistent mock API
         run: node tests/frontend_contract.mjs
+      - name: Export the exact images tested against PostgreSQL
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for service in backend frontend; do
+            image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")
+            docker tag "$image" "tested-$service:$GITHUB_SHA"
+          done
+          docker save "tested-backend:$GITHUB_SHA" "tested-frontend:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/tested.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-images
+          overwrite: true
+          path: ${{ runner.temp }}/tested.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
       - if: always()
         run: docker compose logs --tail=100
       - if: always()
@@ -160,7 +178,7 @@ jobs:
           set -euo pipefail
           # Patch only this CI container's startup script. No database connection is made.
           sed -e 's/STORAGE=postgresql DATA_MODE=import/STORAGE=memory DATA_MODE=generated/' \
-              -e '/^unset ADMIN_ID/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
+              -e '/^unset DEMO_ANALYST_PASSWORD/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
               deploy/render-start.sh > "$RUNNER_TEMP/ci-start.sh"
           chmod 644 "$RUNNER_TEMP/ci-start.sh"
           docker run -d --name render-check -p 127.0.0.1:10000:10000 \
@@ -168,6 +186,7 @@ jobs:
             -e PORT=10000 -e RENDER_EXTERNAL_URL=https://review.example.org \
             -e POOLER_HOST=ci.pooler.supabase.com -e DB_USER=postgres.abcdefghijklmnopqrst \
             -e DB_PASSWORD=fixture -e ID_PEPPER=ci-only-not-a-real-registry-secret \
+            -e ADMIN_ID=99999999 -e ADMIN_PASSWORD=local-ci-admin-password \
             -e REVIEW_PASSWORD=ci-reviewer-fixture civic-render
           base=http://127.0.0.1:10000
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$base/health" | grep -q memory
@@ -176,6 +195,9 @@ jobs:
             curl -fsS -u reviewer:ci-reviewer-fixture "$base$path" >/dev/null
           done
           test "$(curl -su reviewer:ci-reviewer-fixture -o /dev/null -w '%{http_code}' "$base/api/v1/results")" = 401
+          curl -fsS -u reviewer:ci-reviewer-fixture -H 'Content-Type: application/json' \
+            -H 'X-CivicCipher-Request: 1' -d '{"id":"99999999","password":"local-ci-admin-password"}' \
+            "$base/api/v1/analyst/login" | grep -q ADMIN
       - if: failure()
         run: docker logs render-check || true
   vercel-image:
@@ -228,25 +250,21 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - name: Image prefix
-        id: names
-        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-images
+          path: ${{ runner.temp }}
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish backend
-        uses: docker/build-push-action@v6
-        with:
-          context: backend
-          push: true
-          tags: ${{ steps.names.outputs.prefix }}-backend:sha-${{ github.sha }}
-      - name: Publish frontend
-        uses: docker/build-push-action@v6
-        with:
-          context: frontend
-          push: true
-          tags: ${{ steps.names.outputs.prefix }}-frontend:sha-${{ github.sha }}
+      - name: Publish tested images without rebuilding
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/tested.tar.gz"
+          for service in backend frontend; do
+            tag="ghcr.io/${GITHUB_REPOSITORY,,}-$service:sha-$GITHUB_SHA"
+            docker tag "tested-$service:$GITHUB_SHA" "$tag"
+            docker push "$tag"
+          done
