@@ -1,5 +1,5 @@
 """Black-box tests for a fresh generated mock election; never run on a shared deployment."""
-import concurrent.futures, http.cookiejar, json, os, time, urllib.error, urllib.request
+import concurrent.futures, datetime as dt, http.cookiejar, json, os, time, urllib.error, urllib.request
 
 BASE=os.environ.get("BASE_URL","http://127.0.0.1:8080").rstrip("/")
 PASSWORD=os.environ["DEMO_ANALYST_PASSWORD"]
@@ -99,9 +99,18 @@ assert [p["votes"] for p in overall["parties"]]==[1]*4 and [p["rank"] for p in o
 # The reporting payload only has aggregate keys, no identity fields.
 assert set(overall)=={"scope","registered","preRegistered","participated","ballots","turnout","reconciled","parties","provinces","asOf"}
 assert all(set(p)=={"code","name","color","votes","rank"} for p in overall["parties"])
+request(analyst,"/api/v1/admin/schedule",expect=403)
+request(analyst,"/api/v1/admin/schedule",{"version":0,"action":"OPEN_VOTING"},expect=403)
 request(analyst,"/api/v1/logout",{});request(analyst,"/api/v1/results",expect=401)
 if os.environ.get("ADMIN_ID"):
     admin=client()
     assert request(admin,"/api/v1/analyst/login",{"id":os.environ["ADMIN_ID"],"password":os.environ["ADMIN_PASSWORD"]})["role"]=="ADMIN"
     assert request(admin,"/api/v1/results")["ballots"]==4
+    schedule=request(admin,"/api/v1/admin/schedule")
+    assert schedule["phase"]=="VOTING_OPEN"
+    dates={k:schedule[k] for k in ("registrationOpensAt","registrationClosesAt","votingOpensAt","votingClosesAt")}
+    dates["votingClosesAt"]=(dt.datetime.fromisoformat(dates["votingClosesAt"].replace("Z","+00:00"))+dt.timedelta(minutes=10)).isoformat()
+    changed=request(admin,"/api/v1/admin/schedule",{"version":schedule["version"],"action":"SAVE",**dates})
+    assert changed["version"]==schedule["version"]+1 and changed["phase"]=="VOTING_OPEN"
+    assert request(guest,"/api/v1/context")["electionSchedule"]["version"]==changed["version"]
 print("HTTP integration passed: eligibility, province restriction, concurrent duplicate rejection, role separation, four province/overall reports and reconciliation.")

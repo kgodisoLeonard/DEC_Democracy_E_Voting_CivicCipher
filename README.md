@@ -93,7 +93,7 @@ Restrict use to educational mock demonstrations, private infrastructure, and syn
 
 ### Pre-election voter registration (mock election)
 
-The registration window supports both activating existing IDs and enrolling new IDs. Existing province assignments cannot be changed. The server requires all four environment variables below, each an ISO-8601 timestamp with an explicit offset (for example, `2030-01-01T08:00:00+02:00`). Leave all four blank to lock registration and voting; partial or out-of-order settings fail startup. Registration opens before it closes, registration closes no later than voting opens, and voting opens before it closes. Opening instants are inclusive and closing instants exclusive.
+The registration window supports both activating existing IDs and enrolling new IDs. Existing province assignments cannot be changed. Staff administrators can configure persistent dates using Election settings. For the initial bootstrap, the optional four environment variables below each accept an ISO-8601 timestamp with an explicit offset (for example, `2030-01-01T08:00:00+02:00`). Leave all four blank for a new unscheduled election; partial or out-of-order seed settings fail startup. Existing persisted dates are retained. Registration opens before it closes, registration closes no later than voting opens, and voting opens before it closes. Opening instants are inclusive and closing instants exclusive.
 
 - `REGISTRATION_OPENS_AT`
 - `REGISTRATION_CLOSES_AT`
@@ -108,3 +108,8 @@ Keep the same four dates for the duration of this single mock election; changing
 ### Vercel deployment and branded reviewer sign-in
 
 Vercel Container Runtime (beta) can host the existing Java and JavaScript application together. See [Vercel CLI deployment guide](deploy/VERCEL.md). This is a private fictional demonstration only. The photo/map used on the entry pages is supplied by the project team. The Vercel entry point mandates a reviewer password, while local Docker Compose can optionally enable the same gate with APP_REVIEW_PASSWORD. Staff and voter sessions remain independent. Existing Render files are retained for rollback; the Vercel pipeline tests a new container independently.
+
+
+### Staff election settings
+
+For this fictional DEC demo, sign in at `/staff` with a separately provisioned administrator account (`ADMIN_ID` is eight digits, and `ADMIN_PASSWORD` is a strong secret). The **Election settings** screen saves the registration/voting dates in PostgreSQL, displays each panel's status and provides confirmed immediate phase controls. Analysts can only read aggregate analytics. Dates that have already taken effect cannot be rewritten; voting can open only after registration closes, and a closed election cannot be reopened. See [Vercel provisioning](deploy/VERCEL.md#staff-managed-election-dates) for administrator setup. The database migration preserves the existing voter roll and ballots.

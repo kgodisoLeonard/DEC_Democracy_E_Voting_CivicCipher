@@ -14,7 +14,7 @@ if [[ -z ${PUBLIC_ORIGIN:-} ]]; then
 fi
 export JDBC_URL="jdbc:postgresql://$POOLER_HOST:5432/postgres?sslmode=verify-full&sslrootcert=/etc/supabase-ca.crt&connectTimeout=5&socketTimeout=15"
 export STORAGE=postgresql DATA_MODE=import COOKIE_SECURE=true BIND=127.0.0.1
-unset ADMIN_ID ADMIN_PASSWORD DEMO_ANALYST_PASSWORD
+unset DEMO_ANALYST_PASSWORD
 work=$(mktemp -d)
 cat > "$work/nginx.conf" <<EOF
 worker_processes 1;
@@ -39,7 +39,7 @@ sed -e 's|http://backend:8080|http://127.0.0.1:8081|g' \
 nginx -t -c "$work/nginx.conf"
 PORT=8081 java -XX:MaxRAMPercentage=55 -jar /app/dec-api.jar &
 api=$!
-unset DB_PASSWORD ID_PEPPER JDBC_URL DB_USER APP_REVIEW_PASSWORD
+unset DB_PASSWORD ID_PEPPER JDBC_URL DB_USER APP_REVIEW_PASSWORD ADMIN_PASSWORD
 nginx -c "$work/nginx.conf" -g 'daemon off;' &
 ui=$!
 trap 'kill "$api" "$ui" 2>/dev/null || true' EXIT

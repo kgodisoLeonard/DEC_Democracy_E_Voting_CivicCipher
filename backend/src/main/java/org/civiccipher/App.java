@@ -28,7 +28,7 @@ public final class App {
     App(Config cfg,Store store){this.cfg=cfg;this.store=store;this.reviewer=new ReviewerGate(cfg);}
     public static void main(String[] args)throws Exception {
         Config cfg=Config.from(System.getenv());
-        Store store=cfg.storage().equals("memory")?new MemoryStore(Dataset.load(cfg)):new PostgresStore(cfg);
+        Store store=cfg.storage().equals("memory")?new MemoryStore(Dataset.load(cfg),cfg.schedule()):new PostgresStore(cfg);
         App app=new App(cfg,store);
         HttpServer server=HttpServer.create(new InetSocketAddress(cfg.bind(),cfg.port()),128);
         var executor=Executors.newVirtualThreadPerTaskExecutor();
@@ -67,7 +67,7 @@ public final class App {
             Object response=switch(method+" "+path){
                 case "GET /api/v1/context" -> Map.of("simulation",true,"storage",cfg.storage(),"dataMode",cfg.dataMode(),
                     "checksumRequired",false,"registrationChecksumRequired",true,"provinces",Arrays.stream(Province.values()).map(Province::json).toList(),
-                    "parties",Arrays.stream(Party.values()).map(Party::json).toList(),"electionSchedule",cfg.schedule().json(Instant.now()),"reviewerEnabled",reviewer.enabled());
+                    "parties",Arrays.stream(Party.values()).map(Party::json).toList(),"electionSchedule",store.schedule().json(Instant.now()),"reviewerEnabled",reviewer.enabled());
                 case "GET /api/v1/session" -> sessionDetails(session);
                 case "POST /api/v1/voter/self-register" -> selfRegister(x,session,body(x));
                 case "POST /api/v1/voter/register" -> registerVoter(x,session,body(x));
@@ -76,11 +76,15 @@ public final class App {
                 case "POST /api/v1/logout" -> logout(x,session);
                 case "POST /api/v1/ballot" -> cast(session,body(x));
                 case "GET /api/v1/results" -> results(session,x);
+                case "GET /api/v1/admin/schedule" -> adminSchedule(session);
+                case "POST /api/v1/admin/schedule" -> changeSchedule(session,body(x));
                 default -> throw new Failure(404,"NOT_FOUND","Endpoint not found");
             };
             send(x,200,response);
         }catch(Failure e){
             Problem p=e.problem;send(x,p.status(),Map.of("code",p.code(),"message",p.detail()));
+        }catch(ScheduleState.Conflict e){
+            send(x,409,Map.of("code","SCHEDULE_CONFLICT","message",e.getMessage()));
         }catch(IllegalArgumentException e){
             send(x,400,Map.of("code","INVALID_REQUEST","message","Invalid request."));
         }catch(java.sql.SQLTransientException e){
@@ -183,8 +187,10 @@ public final class App {
             logout(x,currentSession(x));reviewer.issue(x);return Map.of("ok",true);
         }finally{passwordCapacity.release();}
     }
-    private void requirePhase(ElectionSchedule.Phase phase,String code,String message){
-        if(cfg.schedule().phase(Instant.now())!=phase)throw new Failure(409,code,message);
+    private ElectionSchedule requirePhase(ElectionSchedule.Phase phase,String code,String message)throws Exception{
+        ElectionSchedule schedule=store.schedule().schedule();
+        if(schedule.phase(Instant.now())!=phase)throw new Failure(409,code,message);
+        return schedule;
     }
     private String voterKey(HttpExchange x,Map<String,Object>b){
         only(b,"id","province");
@@ -199,7 +205,7 @@ public final class App {
         String key=voterKey(x,b);
         Province province=Province.parse(string(b,"province",20));
         if(!Security.luhn(string(b,"id",13)))throw new Failure(400,"CHECKSUM","Check all 13 digits of your voter ID and try again.");
-        if(!store.enroll(key,province,cfg.schedule()))
+        if(!store.enroll(key,province))
             throw new Failure(409,"REGISTRATION_REJECTED","This ID is already on the voter roll or registration has closed.");
         return Map.of("registered",true,"province",province.name(),"message","Registration successful. Return during the voting period.");
     }
@@ -217,20 +223,20 @@ public final class App {
         requirePhase(ElectionSchedule.Phase.REGISTRATION_OPEN,"REGISTRATION_NOT_OPEN","Voter registration is not open.");
         Voter voter=eligibleVoter(x,b);
         if(voter.registeredAt()!=null)throw new Failure(409,"ALREADY_REGISTERED","This voter ID has already completed registration.");
-        if(!store.register(voter.key(),voter.province(),cfg.schedule()))throw new Failure(409,"REGISTRATION_REJECTED","Registration could not be completed. It may already be registered or the window may have closed.");
+        if(!store.register(voter.key(),voter.province()))throw new Failure(409,"REGISTRATION_REJECTED","Registration could not be completed. It may already be registered or the window may have closed.");
         return Map.of("registered",true,"province",voter.province().name(),"message","Registration successful. Return during the voting period.");
     }
     private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
         guestOr(s,Role.VOTER);
-        requirePhase(ElectionSchedule.Phase.VOTING_OPEN,"VOTING_NOT_OPEN","Voting is not open.");
+        ElectionSchedule schedule=requirePhase(ElectionSchedule.Phase.VOTING_OPEN,"VOTING_NOT_OPEN","Voting is not open.");
         Voter voter=eligibleVoter(x,b);
-        if(!cfg.schedule().registered(voter.registeredAt()))throw new Failure(403,"PRE_REGISTRATION_REQUIRED","This ID did not complete registration during the registration period.");
+        if(!schedule.registered(voter.registeredAt()))throw new Failure(403,"PRE_REGISTRATION_REQUIRED","This ID did not complete registration during the registration period.");
         return sessionDetails(issue(x,s,Role.VOTER,voter.key(),voter.province()));
     }
     private Object login(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
         guestOr(s,Role.ANALYST,Role.ADMIN);only(b,"id","password");
         String id=string(b,"id",8),password=string(b,"password",256);
-        if(!id.matches("[0-9]{8}"))throw new Failure(400,"ANALYST_FORMAT","Enter an eight-digit analyst ID.");
+        if(!id.matches("[0-9]{8}"))throw new Failure(400,"ANALYST_FORMAT","Enter an eight-digit staff ID.");
         String key=Security.key(cfg.pepper(),"account",id);rate(x,"account:"+key,5,300);
         if(!passwordCapacity.tryAcquire())throw new Failure(503,"BUSY","Sign-in service busy. Try again.");
         Account account;
@@ -247,8 +253,27 @@ public final class App {
         role(s,Role.VOTER);only(b,"party");
         requirePhase(ElectionSchedule.Phase.VOTING_OPEN,"VOTING_NOT_OPEN","Voting is not open.");
         Party party=Party.valueOf(string(b,"party",10));
-        if(!store.cast(s.subject(),s.province(),party,cfg.schedule()))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This voter has already voted, is ineligible, or voting has closed.");
+        if(!store.cast(s.subject(),s.province(),party))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This voter has already voted, is ineligible, or voting has closed.");
         return Map.of("accepted",true,"province",s.province().name(),"message","Your ballot was recorded.");
+    }
+    private Object adminSchedule(Session s)throws Exception{
+        role(s,Role.ADMIN);
+        return store.schedule().json(Instant.now());
+    }
+    private Object changeSchedule(Session s,Map<String,Object>b)throws Exception{
+        role(s,Role.ADMIN);
+        if(!(b.get("version") instanceof Long version)||version<0)throw new IllegalArgumentException();
+        var action=ScheduleState.Action.valueOf(string(b,"action",32));
+        ElectionSchedule proposed=null;
+        if(action==ScheduleState.Action.SAVE){
+            only(b,"version","action","registrationOpensAt","registrationClosesAt","votingOpensAt","votingClosesAt");
+            try{
+                proposed=ElectionSchedule.from(Map.of("REGISTRATION_OPENS_AT",string(b,"registrationOpensAt",64),
+                    "REGISTRATION_CLOSES_AT",string(b,"registrationClosesAt",64),"VOTING_OPENS_AT",string(b,"votingOpensAt",64),
+                    "VOTING_CLOSES_AT",string(b,"votingClosesAt",64)));
+            }catch(IllegalArgumentException e){throw new Failure(400,"INVALID_SCHEDULE","Enter four ISO-8601 dates in order: registration opens, registration closes, voting opens, voting closes.");}
+        }else only(b,"version","action");
+        return store.changeSchedule(new ScheduleState.Change(version,action,proposed),s.subject()).json(Instant.now());
     }
     private Object results(Session s,HttpExchange x)throws Exception{
         role(s,Role.ANALYST,Role.ADMIN);

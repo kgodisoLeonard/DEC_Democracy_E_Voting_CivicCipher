@@ -26,26 +26,26 @@ public final class CoreTests {
         var t=Instant.parse("2030-01-01T08:00:00Z");
         var clock=new AtomicReference<>(t.minusSeconds(2));
         var schedule=new ElectionSchedule(t.minusSeconds(1),t.plusSeconds(10),t.plusSeconds(20),t.plusSeconds(30));
-        Store store=new MemoryStore(Dataset.load(cfg),clock::get);
+        Store store=new MemoryStore(Dataset.load(cfg),schedule,clock::get);
         String key=Security.key(pepper,"voter",Security.generatedId(1));
         assert store.voter(key).province()==Province.BALLOTIA;assertions++;
-        assert !store.register(key,Province.BALLOTIA,schedule);
+        assert !store.register(key,Province.BALLOTIA);
         clock.set(t);
-        assert !store.register(key,Province.VOTARA,schedule);
-        assert !store.cast(key,Province.BALLOTIA,Party.RED,schedule);
-        assert store.register(key,Province.BALLOTIA,schedule);
-        assert !store.register(key,Province.BALLOTIA,schedule);
+        assert !store.register(key,Province.VOTARA);
+        assert !store.cast(key,Province.BALLOTIA,Party.RED);
+        assert store.register(key,Province.BALLOTIA);
+        assert !store.register(key,Province.BALLOTIA);
         clock.set(t.plusSeconds(10));
         assert schedule.phase(clock.get())==ElectionSchedule.Phase.REGISTRATION_CLOSED;
-        assert !store.cast(key,Province.BALLOTIA,Party.RED,schedule);
+        assert !store.cast(key,Province.BALLOTIA,Party.RED);
         clock.set(t.plusSeconds(20));
         String unregistered=Security.key(pepper,"voter",Security.generatedId(2));
-        assert !store.register(unregistered,Province.BALLOTIA,schedule);
-        assert !store.cast(unregistered,Province.BALLOTIA,Party.RED,schedule);
-        assert !store.cast(key,Province.VOTARA,Party.RED,schedule);assertions+=10;
+        assert !store.register(unregistered,Province.BALLOTIA);
+        assert !store.cast(unregistered,Province.BALLOTIA,Party.RED);
+        assert !store.cast(key,Province.VOTARA,Party.RED);assertions+=10;
         try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
             List<Callable<Boolean>> attempts=new ArrayList<>();
-            for(int i=0;i<32;i++)attempts.add(()->store.cast(key,Province.BALLOTIA,Party.GOLD,schedule));
+            for(int i=0;i<32;i++)attempts.add(()->store.cast(key,Province.BALLOTIA,Party.GOLD));
             long accepted=0;
             for(var result:executor.invokeAll(attempts))if(result.get())accepted++;
             assert accepted==1;assertions++;
@@ -55,7 +55,7 @@ public final class CoreTests {
         assert report.get("participated").equals(1L);assert report.get("reconciled").equals(true);assertions+=5;
         clock.set(t.plusSeconds(30));
         assert schedule.phase(clock.get())==ElectionSchedule.Phase.ELECTION_CLOSED;
-        assert !store.cast(unregistered,Province.BALLOTIA,Party.RED,schedule);
+        assert !store.cast(unregistered,Province.BALLOTIA,Party.RED);
         assert Json.object("{\"x\":1}").get("x").equals(1L);assertions++;
         try{Json.object("{\"x\":1,\"x\":2}");throw new AssertionError("Duplicate JSON key accepted");}catch(IllegalArgumentException expected){assertions++;}
         // Import actual registry shape using fictional non-Luhn-compatible fixtures.

@@ -32,3 +32,28 @@ CREATE TABLE IF NOT EXISTS ballots (
     party text NOT NULL CHECK (party IN ('RED','BLUE','GOLD','GREEN'))
 );
 CREATE INDEX IF NOT EXISTS ballots_province_party ON ballots(province,party);
+
+-- Singleton schedule shared across all API instances. Existing registry/ballots are untouched.
+CREATE TABLE IF NOT EXISTS election_schedule (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    registration_opens timestamptz,
+    registration_closes timestamptz,
+    voting_opens timestamptz,
+    voting_closes timestamptz,
+    version bigint NOT NULL DEFAULT 0 CHECK (version >= 0),
+    updated_at timestamptz,
+    CHECK ((registration_opens IS NULL AND registration_closes IS NULL AND voting_opens IS NULL AND voting_closes IS NULL)
+        OR (registration_opens IS NOT NULL AND registration_closes IS NOT NULL AND voting_opens IS NOT NULL AND voting_closes IS NOT NULL
+            AND registration_opens < registration_closes AND registration_closes <= voting_opens AND voting_opens < voting_closes))
+);
+CREATE TABLE IF NOT EXISTS election_schedule_audit (
+    version bigint PRIMARY KEY CHECK (version > 0),
+    actor_key char(64) NOT NULL REFERENCES accounts(account_key),
+    action text NOT NULL CHECK (action IN ('SAVE','OPEN_REGISTRATION','CLOSE_REGISTRATION','OPEN_VOTING','CLOSE_VOTING')),
+    changed_at timestamptz NOT NULL,
+    old_schedule jsonb NOT NULL,
+    new_schedule jsonb NOT NULL
+);
+-- The Java backend is the only intended access path, not the Supabase Data API.
+ALTER TABLE election_schedule ENABLE ROW LEVEL SECURITY;
+ALTER TABLE election_schedule_audit ENABLE ROW LEVEL SECURITY;
