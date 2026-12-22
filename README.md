@@ -31,7 +31,7 @@ Team: Matome Tjale ([@itumeleng-itu](https://github.com/itumeleng-itu)) and Kgod
 
 For the supplied hackathon CSV import, private staging, database creation, TLS, hosting and GitHub environment secrets, follow [Deployment guide](docs/DEPLOYMENT.md).
 
-## Demo login credentials (local, disposable data only)
+## Demo login credentials and step-by-step flow (local, disposable data only)
 
 The following are **public test fixtures**, not the credentials for the shared Vercel deployment or Supabase. They work only when starting the separate generated-data demo with the environment below. Never use them for a hosted or imported registry.
 
@@ -64,8 +64,12 @@ docker compose --env-file .env.demo.local -p civiccipher-local-demo up --build -
 
 - Local voter portal: <http://127.0.0.1:3003/>
 - Local staff portal: <http://127.0.0.1:3003/staff>
-- Sign in as reviewer and then as administrator in the staff portal. Open **Election settings**, save the four suggested dates, and choose **Open registration now**. Sign out of the staff session before registering the fictional mock ID above. After all intended mock voters register, close registration and open voting in staff settings. Do not close voting until the demo is finished.
-- Stop this isolated demo with `docker compose --env-file .env.demo.local -p civiccipher-local-demo down`. This preserves the local data and credentials.
+- Reviewer login: open `/`, enter username `reviewer` and password `CivicCipher-Local-Review-2026`. This unlocks the private local demo portal; it does not create a voter or staff session.
+- Administrator login: open `/staff`, enter ID `99000001` and password `CivicCipher-Local-Admin-2026`. Open **Election settings**, save the four suggested dates, then choose **Open registration now**.
+- Voter registration: sign out of the staff session, return to `/`, enter `9900000098766`, choose `Ballotia`, and select **Register to vote**. Confirm the details. Registration does not cast a vote.
+- Voting: in staff settings choose **Close registration now**, then **Open voting now**. Return to `/`, enter the same ID and province, verify eligibility, select a party, and confirm the vote.
+- View votes: return to `/staff`, sign in as administrator or analyst (`90000001` through `90000010`, password `CivicCipher-Local-Analyst-2026`), and open the results dashboard. It shows aggregate overall/provincial totals and never exposes a voter's individual choice.
+- Do not close voting until the demo is finished. Stop this isolated demo with `docker compose --env-file .env.demo.local -p civiccipher-local-demo down`; this preserves the local data and credentials.
 
 ### Shared Vercel demo login
 
