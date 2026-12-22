@@ -30,6 +30,8 @@ Use the stable project URL, not a unique preview or deployment URL. Set `PUBLIC_
 
 Check `https://dec-democracy-e-voting-civic-cipher.vercel.app/health` and the API response code: `REVIEW_INVALID` = invalid reviewer credential; `CREDENTIALS` = invalid analyst credential; `ORIGIN` = URL and `PUBLIC_ORIGIN` disagree; `REVIEW_REQUIRED` after a successful login = missing/expired reviewer session. `NOT_READY` points to database availability. Preview deployments require separately configured preview secrets and must not be used against the shared registry for ballot tests.
 
+On a cold start, the container waits for the Java API's loopback `/health` check before starting Nginx. The wait is bounded; if Java exits or readiness times out, check the deployment's **runtime** logs (`vercel logs --since 10m --limit 50`) for the preceding Java startup error. A successful build is not proof of runtime health. Do not reset the database, change the existing registry pepper, or change election dates to troubleshoot startup.
+
 Reference: https://vercel.com/docs/functions/runtimes/container
 
 
