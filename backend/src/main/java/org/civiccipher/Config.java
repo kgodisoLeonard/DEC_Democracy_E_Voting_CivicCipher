@@ -6,7 +6,7 @@ import java.util.*;
 
 record Config(String storage, String bind, int port, String jdbcUrl, String dbUser, String dbPassword,
               String pepper, String dataMode, Path dataDir, String demoPassword, String adminId,
-              String adminPassword, boolean secureCookie, String publicOrigin) {
+              String adminPassword, boolean secureCookie, String publicOrigin, ElectionSchedule schedule) {
     static Config from(Map<String,String> env) {
         String storage = env.getOrDefault("STORAGE", "postgresql");
         String mode = env.getOrDefault("DATA_MODE", "generated");
@@ -39,7 +39,7 @@ record Config(String storage, String bind, int port, String jdbcUrl, String dbUs
         if (port<1 || port>65535) throw new IllegalArgumentException("Invalid PORT");
         return new Config(storage,bind,port,env.getOrDefault("JDBC_URL","jdbc:postgresql://localhost:5432/civiccipher"),
             env.getOrDefault("DB_USER","civiccipher"),env.getOrDefault("DB_PASSWORD",""),pepper,mode,
-            Path.of(env.getOrDefault("DATA_DIR","private-data")),password,adminId,adminPassword,secure,origin);
+            Path.of(env.getOrDefault("DATA_DIR","private-data")),password,adminId,adminPassword,secure,origin,ElectionSchedule.from(env));
     }
     boolean enforceLuhn() { return dataMode.equals("generated"); }
 }

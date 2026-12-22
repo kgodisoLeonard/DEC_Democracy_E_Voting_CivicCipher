@@ -84,3 +84,17 @@ With a full JDK, Node 22+ and Python 3, run `bash tests/local-test.sh` for Java 
 The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. The Luhn check applies to generated fixture IDs; 92 supplied IDs do not pass it, so import uses the exact private registry. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
 
 Restrict use to educational mock demonstrations, private infrastructure, and synthetic records.
+
+
+### Pre-election voter registration (mock election)
+
+This feature activates an existing eligible voter ID; it does not add IDs to the voter roll or change province assignments. The server requires all four environment variables below, each an ISO-8601 timestamp with an explicit offset (for example, `2030-01-01T08:00:00+02:00`). Leave all four blank to lock registration and voting; partial or out-of-order settings fail startup. Registration opens before it closes, registration closes no later than voting opens, and voting opens before it closes. Opening instants are inclusive and closing instants exclusive.
+
+- `REGISTRATION_OPENS_AT`
+- `REGISTRATION_CLOSES_AT`
+- `VOTING_OPENS_AT`
+- `VOTING_CLOSES_AT`
+
+During registration, the portal accepts an eligible, not-yet-voted ID in its assigned province. `POST /api/v1/voter/register` records the registration timestamp without creating a voting session. After registration closes, late registration is rejected; during voting, verification and ballot submission both require an in-window registration. The dashboard adds an aggregate pre-registration count (the existing registered-voter count remains the eligible roll). PostgreSQL adds a nullable column on startup without dropping, reseeding, or resetting voters or ballots. Previous ballots remain counted, and previous voters cannot vote twice.
+
+Keep the same four dates for the duration of this single mock election; changing dates after registration begins can invalidate registrations. This patch does not create new election cycles. Never run integration tests against the shared review deployment. The generated test fixture creates disposable local dates and uses only generated fictional voters. Existing imported fictional IDs retain their original checksum policy; an ID or a Luhn result alone is not proof of identity. This software is not an official election system.

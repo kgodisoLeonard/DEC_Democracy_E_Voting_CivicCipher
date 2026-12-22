@@ -9,7 +9,8 @@ interface Store extends AutoCloseable {
     void putSession(Session session) throws Exception;
     Session session(String digest) throws Exception;
     void deleteSession(String digest) throws Exception;
-    boolean cast(String voterKey, Province province, Party party) throws Exception;
+    boolean register(String voterKey, Province province, ElectionSchedule schedule) throws Exception;
+    boolean cast(String voterKey, Province province, Party party, ElectionSchedule schedule) throws Exception;
     List<Row> report(Province province) throws Exception;
     void health() throws Exception;
     void prune() throws Exception;

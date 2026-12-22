@@ -27,14 +27,17 @@ final class Election {
         Map<String,Object> json() { return Map.of("code", name(), "name", label, "color", color); }
     }
     enum Role { VOTER, ANALYST, ADMIN }
-    record Voter(String key, Province province, boolean voted) {}
+    record Voter(String key, Province province, boolean voted, Instant registeredAt) {
+        Voter(String key, Province province, boolean voted){this(key,province,voted,null);}
+    }
     record Account(String key, Role role, String passwordHash) {}
     record Session(String digest, Role role, String subject, Province province, Instant expiresAt) {}
-    record Row(Province province, long registered, long participated, Map<Party,Long> counts) {
+    record Row(Province province, long registered, long preRegistered, long participated, Map<Party,Long> counts) {
         long ballots() { return counts.values().stream().mapToLong(Long::longValue).sum(); }
     }
     static Map<String,Object> report(List<Row> rows, String scope) {
         long registered = rows.stream().mapToLong(Row::registered).sum();
+        long preRegistered = rows.stream().mapToLong(Row::preRegistered).sum();
         long participated = rows.stream().mapToLong(Row::participated).sum();
         long ballots = rows.stream().mapToLong(Row::ballots).sum();
         var counts = new EnumMap<Party,Long>(Party.class);
@@ -50,8 +53,8 @@ final class Election {
             prior = n;
             ranking.add(Map.of("code",p.name(),"name",p.label,"color",p.color,"votes",n,"rank",rank));
         }
-        var regions = rows.stream().map(r -> Map.of("province",r.province().name(),"name",r.province().label,"registered",r.registered(),"participated",r.participated(),"ballots",r.ballots(),"reconciled",r.ballots()==r.participated())).toList();
-        return Map.of("scope",scope,"registered",registered,"participated",participated,"ballots",ballots,
+        var regions = rows.stream().map(r -> Map.of("province",r.province().name(),"name",r.province().label,"registered",r.registered(),"preRegistered",r.preRegistered(),"participated",r.participated(),"ballots",r.ballots(),"reconciled",r.ballots()==r.participated())).toList();
+        return Map.of("scope",scope,"registered",registered,"preRegistered",preRegistered,"participated",participated,"ballots",ballots,
             "turnout",registered == 0 ? 0.0 : Math.round(1000.0 * participated / registered) / 10.0,
             "reconciled",rows.stream().allMatch(r -> r.ballots()==r.participated()),"parties",ranking,"provinces",regions,"asOf",Instant.now().toString());
     }

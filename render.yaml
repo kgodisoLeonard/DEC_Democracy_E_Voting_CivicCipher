@@ -21,3 +21,11 @@ services:
         sync: false
       - key: REVIEW_PASSWORD
         sync: false
+      - key: REGISTRATION_OPENS_AT
+        sync: false
+      - key: REGISTRATION_CLOSES_AT
+        sync: false
+      - key: VOTING_OPENS_AT
+        sync: false
+      - key: VOTING_CLOSES_AT
+        sync: false

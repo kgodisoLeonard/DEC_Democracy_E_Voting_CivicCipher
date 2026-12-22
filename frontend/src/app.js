@@ -34,32 +34,45 @@ function stepper(active){
     el("li",{className:i===active?"active":i<active?"complete":"", "aria-current":i===active?"step":undefined},
       el("span",{className:"step-number","aria-hidden":"true"},i<active?"✓":i+1),el("span",{},label))));
 }
-function renderVoter(){
+function scheduleCard(){
+  const schedule=context.electionSchedule;
+  const date=value=>value?new Date(value).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg",dateStyle:"medium",timeStyle:"short"}):"Not configured";
+  return card("Election schedule","South African time (SAST)",el("dl",{className:"schedule-list"},
+    ...[["Registration opens",schedule.registrationOpensAt],["Registration closes",schedule.registrationClosesAt],["Voting opens",schedule.votingOpensAt],["Voting closes",schedule.votingClosesAt]].flatMap(([label,value])=>[el("dt",{},label),el("dd",{},date(value))])));
+}
+function renderClosed(){
+  const explanations={UNSCHEDULED:"Election dates have not been configured.",BEFORE_REGISTRATION:"Registration has not started.",REGISTRATION_CLOSED:"Registration has closed. Return when voting opens.",ELECTION_CLOSED:"Voting has ended."};
+  root.replaceChildren(heading("Election status",explanations[context.electionSchedule.phase]??"The election is not open."),scheduleCard());
+}
+function renderVoter(registration=false){
+  const action=registration?"Register voter ID":"Verify eligibility";
   const province=el("select",{id:"terminal",name:"province",required:true},context.provinces.map(p=>el("option",{value:p.code},p.name)));
   const previous=savedTerminal();
   if(context.provinces.some(p=>p.code===previous))province.value=previous;
   province.addEventListener("change",()=>saveTerminal(province.value));
   const id=el("input",{id:"voter-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{13}",maxlength:"13",autocomplete:"off",required:true,placeholder:"13-digit voter ID","aria-describedby":"voter-id-hint"});
-  const submit=button("Verify eligibility",{type:"submit",className:"button button-primary button-full"});
+  const submit=button(action,{type:"submit",className:"button button-primary button-full"});
   const feedback=emptyStatus();
   const form=el("form",{className:"form-stack"},field("Terminal province",province),
     field("Voter ID",id,"Enter the 13 digits on your DEC voter ID, including any leading zeros."),submit,feedback);
   form.addEventListener("submit",async event=>{
-    event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";feedback.replaceChildren();
+    event.preventDefault();submit.disabled=true;submit.textContent=registration?"Registering…":"Verifying…";feedback.replaceChildren();
     try{
-      session=await api("/api/v1/voter/verify",{method:"POST",body:{id:id.value,province:province.value}});
-      id.value="";render();root.focus();
+      const result=await api(registration?"/api/v1/voter/register":"/api/v1/voter/verify",{method:"POST",body:{id:id.value,province:province.value}});
+      id.value="";
+      if(registration){replaceStatus(feedback,result.message,"success");}
+      else{session=result;render();root.focus();}
     }catch(error){replaceStatus(feedback,error.message);}
-    finally{submit.disabled=false;submit.textContent="Verify eligibility";}
+    finally{submit.disabled=false;submit.textContent=action;}
   });
   const regions=el("div",{className:"province-grid"},context.provinces.map((p,i)=>el("div",{className:"province-item"},el("span",{className:"province-icon","aria-hidden":"true"},["N","E","W","S"][i]),el("div",{},el("strong",{},p.name),el("small",{},p.motto)))));
   root.replaceChildren(
-    heading("Voting terminal","Verify your eligibility to vote.",badge("Voter portal","success")),
-    stepper(0),
+    heading(registration?"Voter registration":"Voting terminal",registration?"Register your voter ID before voting begins.":"Verify your eligibility to vote.",badge("Voter portal","success")),
+    ...(!registration?[stepper(0)]:[]),
     el("div",{className:"portal-grid"},
-      card("Verify your eligibility","Select the province where this terminal is configured.",form),
-      el("div",{className:"stack"},card("Democracy Land","Four provinces participate in this election.",regions),
-        notice("Vote in the province where you are registered. Checking your ID does not cast a vote.")))
+      card(registration?"Register your voter ID":"Verify your eligibility","Select your registered province.",form),
+      el("div",{className:"stack"},scheduleCard(),card("Democracy Land","Four provinces participate in this election.",regions),
+        notice(registration?"Registration does not cast a vote. Return during the voting window.":"Vote in the province where you are registered. Checking your ID does not cast a vote.")))
   );
 }
 function renderBallot(){
@@ -131,7 +144,7 @@ function participationCard(report){
 }
 function reportView(report){
   return [
-    el("div",{className:"metrics"},metric("Registered voters",formatNumber(report.registered),"In selected view"),metric("Votes cast",formatNumber(report.ballots),"Accepted ballots"),metric("Turnout",formatPercent(report.turnout),"Share of registered voters"),metric("Reconciliation",report.reconciled?"Matched":"Mismatch",report.reconciled?"Ballots match participation":"Review required")),
+    el("div",{className:"metrics"},metric("Registered voters",formatNumber(report.registered),"Eligible voter roll"),metric("Pre-registered",formatNumber(report.preRegistered),"Completed pre-registration"),metric("Votes cast",formatNumber(report.ballots),"Accepted ballots"),metric("Turnout",formatPercent(report.turnout),"Share of registered voters"),metric("Reconciliation",report.reconciled?"Matched":"Mismatch",report.reconciled?"Ballots match participation":"Review required")),
     el("div",{className:"analytics-grid"},partyChart(report),participationCard(report)),
     notice(report.reconciled?"Counts reconcile for the selected provinces.":"An inconsistency was detected between ballot and participation totals.",""+(report.reconciled?"success":"error"))
   ];
@@ -173,8 +186,26 @@ function render(){
     return;
   }
   if(tab==="voter"){
-    if(session.role==="VOTER")session.voted?renderConfirmation():renderBallot();
-    else renderVoter();
+    const phase=context.electionSchedule.phase;
+    if(session.role==="VOTER"&&session.voted)renderConfirmation();
+    else if(phase==="VOTING_OPEN")session.role==="VOTER"?renderBallot():renderVoter();
+    else if(phase==="REGISTRATION_OPEN"&&session.role==="GUEST")renderVoter(true);
+    else renderClosed();
+    const currentGeneration=generation;
+    let loading=false;
+    poll=setInterval(async()=>{
+      if(document.hidden||loading||currentGeneration!==generation)return;
+      loading=true;
+      try{
+        const updated=await api("/api/v1/context");
+        if(currentGeneration!==generation)return;
+        const changed=updated.electionSchedule.phase!==context.electionSchedule.phase;
+        context=updated;
+        setConnection(true,"Connected");
+        if(changed)render();
+      }catch{if(currentGeneration===generation)setConnection(false,"Unavailable");}
+      finally{loading=false;}
+    },5000);
   }else if(session.role==="ANALYST"||session.role==="ADMIN")renderDashboard();
   else renderAnalystLogin();
 }

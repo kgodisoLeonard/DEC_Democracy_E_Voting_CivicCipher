@@ -57,8 +57,9 @@ public final class App {
             Object response=switch(method+" "+path){
                 case "GET /api/v1/context" -> Map.of("simulation",true,"storage",cfg.storage(),"dataMode",cfg.dataMode(),
                     "checksumRequired",cfg.enforceLuhn(),"provinces",Arrays.stream(Province.values()).map(Province::json).toList(),
-                    "parties",Arrays.stream(Party.values()).map(Party::json).toList());
+                    "parties",Arrays.stream(Party.values()).map(Party::json).toList(),"electionSchedule",cfg.schedule().json(Instant.now()));
                 case "GET /api/v1/session" -> sessionDetails(session);
+                case "POST /api/v1/voter/register" -> registerVoter(x,session,body(x));
                 case "POST /api/v1/voter/verify" -> verifyVoter(x,session,body(x));
                 case "POST /api/v1/analyst/login" -> login(x,session,body(x));
                 case "POST /api/v1/logout" -> logout(x,session);
@@ -160,8 +161,11 @@ public final class App {
             throw new Failure(429,"RATE_LIMIT","Too many attempts. Please wait and try again.");
         }
     }
-    private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
-        guestOr(s,Role.VOTER);only(b,"id","province");
+    private void requirePhase(ElectionSchedule.Phase phase,String code,String message){
+        if(cfg.schedule().phase(Instant.now())!=phase)throw new Failure(409,code,message);
+    }
+    private Voter eligibleVoter(HttpExchange x,Map<String,Object>b)throws Exception{
+        only(b,"id","province");
         String id=string(b,"id",13);
         if(!id.matches("[0-9]{13}"))throw new Failure(400,"ID_FORMAT","Enter a 13-digit voter ID.");
         String key=Security.key(cfg.pepper(),"voter",id);rate(x,"voter:"+key,10,300);
@@ -171,7 +175,22 @@ public final class App {
         if(voter==null)throw new Failure(404,"NOT_REGISTERED","This voter ID is not registered. Check the number and try again.");
         if(voter.province()!=province)throw new Failure(403,"WRONG_PROVINCE","This voter is registered in another province.");
         if(voter.voted())throw new Failure(409,"ALREADY_VOTED","This voter has already voted.");
-        return sessionDetails(issue(x,s,Role.VOTER,key,voter.province()));
+        return voter;
+    }
+    private Object registerVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
+        guestOr(s,Role.VOTER);
+        requirePhase(ElectionSchedule.Phase.REGISTRATION_OPEN,"REGISTRATION_NOT_OPEN","Voter registration is not open.");
+        Voter voter=eligibleVoter(x,b);
+        if(voter.registeredAt()!=null)throw new Failure(409,"ALREADY_REGISTERED","This voter ID has already completed registration.");
+        if(!store.register(voter.key(),voter.province(),cfg.schedule()))throw new Failure(409,"REGISTRATION_REJECTED","Registration could not be completed. It may already be registered or the window may have closed.");
+        return Map.of("registered",true,"province",voter.province().name(),"message","Registration successful. Return during the voting period.");
+    }
+    private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
+        guestOr(s,Role.VOTER);
+        requirePhase(ElectionSchedule.Phase.VOTING_OPEN,"VOTING_NOT_OPEN","Voting is not open.");
+        Voter voter=eligibleVoter(x,b);
+        if(!cfg.schedule().registered(voter.registeredAt()))throw new Failure(403,"PRE_REGISTRATION_REQUIRED","This ID did not complete registration during the registration period.");
+        return sessionDetails(issue(x,s,Role.VOTER,voter.key(),voter.province()));
     }
     private Object login(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
         guestOr(s,Role.ANALYST,Role.ADMIN);only(b,"id","password");
@@ -191,8 +210,9 @@ public final class App {
     }
     private Object cast(Session s,Map<String,Object>b)throws Exception{
         role(s,Role.VOTER);only(b,"party");
+        requirePhase(ElectionSchedule.Phase.VOTING_OPEN,"VOTING_NOT_OPEN","Voting is not open.");
         Party party=Party.valueOf(string(b,"party",10));
-        if(!store.cast(s.subject(),s.province(),party))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This voter has already voted or is ineligible.");
+        if(!store.cast(s.subject(),s.province(),party,cfg.schedule()))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This voter has already voted, is ineligible, or voting has closed.");
         return Map.of("accepted",true,"province",s.province().name(),"message","Your ballot was recorded.");
     }
     private Object results(Session s,HttpExchange x)throws Exception{
