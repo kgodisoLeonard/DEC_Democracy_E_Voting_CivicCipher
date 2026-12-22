@@ -36,6 +36,8 @@ function authLayout(title,description,form,extra,reviewer=false){
 function renderReviewerLogin(){
   stopPolling();
   signOut.hidden=true;
+  if(reviewLock)reviewLock.hidden=true;
+  setConnection(true,"Sign-in required");
   const user=el("input",{id:"review-username",name:"username",type:"text",maxlength:"64",autocomplete:"username",required:true,placeholder:"Reviewer username"});
   const pass=el("input",{id:"review-password",name:"password",type:"password",maxlength:"128",autocomplete:"current-password",required:true,placeholder:"Enter your password"});
   const submit=button("Sign in",{type:"submit",className:"button button-primary button-full"});
@@ -43,8 +45,19 @@ function renderReviewerLogin(){
   const form=el("form",{className:"form-stack"},field("Username",user),field("Password",pass),submit,feedback);
   form.addEventListener("submit",async event=>{
     event.preventDefault();submit.disabled=true;submit.textContent="Signing in…";feedback.replaceChildren();
-    try{await rawApi("/api/v1/reviewer/login",{method:"POST",body:{username:user.value,password:pass.value}});pass.value="";await init();root.focus();}
-    catch(error){replaceStatus(feedback,error.message);pass.value="";}
+    try{
+      await rawApi("/api/v1/reviewer/login",{method:"POST",body:{username:user.value.trim(),password:pass.value}});
+      pass.value="";
+      try{await loadSession();}
+      catch(error){
+        if(error.code==="REVIEW_REQUIRED"){
+          replaceStatus(feedback,"Sign-in was accepted, but the session was not retained. Use the official HTTPS address and allow site cookies.");
+          return;
+        }
+        throw error;
+      }
+      root.focus();
+    }catch(error){replaceStatus(feedback,error.message);pass.value="";}
     finally{submit.disabled=false;submit.textContent="Sign in";}
   });
   authLayout("Welcome to CivicCipher","Sign in with your invited reviewer account.",form,notice("Private demonstration access. Use only your assigned DEC credentials."),true);
@@ -249,13 +262,19 @@ function render(){
   }else if(session.role==="ANALYST"||session.role==="ADMIN")renderDashboard();
   else renderAnalystLogin();
 }
+async function loadSession(){
+  const nextContext=await rawApi("/api/v1/context");
+  const nextSession=await rawApi("/api/v1/session");
+  context=nextContext;session=nextSession;
+  setConnection(true,"Connected");
+  render();
+}
 async function init(){
-  try{
-    context=await api("/api/v1/context");session=await api("/api/v1/session");
-    setConnection(true,"Connected");
-    render();
-  }catch(error){
-    if(error.code==="REVIEW_REQUIRED")return;
+  try{await loadSession();}
+  catch(error){
+    if(error.code==="REVIEW_REQUIRED"){
+      context=null;session={role:"GUEST"};renderReviewerLogin();return;
+    }
     root.className="content";
     setConnection(false,"Unavailable");
     root.replaceChildren(heading("Service unavailable","The voting portal needs the Java API to operate."),
