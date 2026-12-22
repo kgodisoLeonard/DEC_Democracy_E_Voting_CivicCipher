@@ -5,7 +5,7 @@ import { join } from "node:path";
 const root=fileURLToPath(new URL("../src/",import.meta.url));
 const api=new URL(process.env.API_TARGET??"http://127.0.0.1:8080");
 const port=Number(process.env.FRONTEND_PORT??3000);
-const files=new Map([["/","index.html"],["/index.html","index.html"],["/styles.css","styles.css"],["/app.js","app.js"],["/api.js","api.js"],["/components.js","components.js"]]);
+const files=new Map([["/","index.html"],["/staff","index.html"],["/index.html","index.html"],["/styles.css","styles.css"],["/app.js","app.js"],["/api.js","api.js"],["/components.js","components.js"]]);
 const types={html:"text/html; charset=utf-8",css:"text/css; charset=utf-8",js:"application/javascript; charset=utf-8"};
 http.createServer(async(req,res)=>{
   const path=new URL(req.url,"http://localhost").pathname;

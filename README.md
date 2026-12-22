@@ -56,7 +56,7 @@ cd frontend
 npm run dev
 ```
 
-Visit http://localhost:3000. Memory mode is deliberately loopback-only and resets on shutdown. For Windows, set environment variables with `$env:NAME="value"` before the Java command. Use Docker Compose for persistent PostgreSQL.
+Open http://localhost:3000/ on voting terminals. Staff sign in separately at http://localhost:3000/staff on a dedicated browser or device. Both paths share a session within one browser profile. Sign out before changing roles. Memory mode is deliberately loopback-only and resets on shutdown. For Windows, set environment variables with `$env:NAME="value"` before the Java command. Use Docker Compose for persistent PostgreSQL.
 
 ## API contract
 

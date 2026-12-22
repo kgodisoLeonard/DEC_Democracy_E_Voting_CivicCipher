@@ -13,3 +13,22 @@ private-data/
 *.key
 *.log
 __pycache__/
+
+# Local election data and database exports
+voters.csv
+analysts.csv
+*.dump
+*.backup
+*.sql.gz
+
+# Local certificates and keystores
+*.crt
+*.p12
+*.pfx
+*.jks
+
+# Local build and development files
+*.class
+*.py[cod]
+.venv/
+Thumbs.db

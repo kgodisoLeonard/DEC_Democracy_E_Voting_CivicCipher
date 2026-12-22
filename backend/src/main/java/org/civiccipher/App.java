@@ -39,7 +39,7 @@ public final class App {
             try{store.close();}catch(Exception ignored){}
         }));
         server.start();
-        System.out.printf("CivicCipher mock API listening on %s:%d (%s / %s)%n",cfg.bind(),cfg.port(),cfg.storage(),cfg.dataMode());
+        System.out.printf("CivicCipher API listening on %s:%d (%s / %s)%n",cfg.bind(),cfg.port(),cfg.storage(),cfg.dataMode());
     }
     private void handle(HttpExchange x)throws IOException {
         boolean acquired=capacity.tryAcquire();
@@ -163,14 +163,14 @@ public final class App {
     private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
         guestOr(s,Role.VOTER);only(b,"id","province");
         String id=string(b,"id",13);
-        if(!id.matches("[0-9]{13}"))throw new Failure(400,"ID_FORMAT","Enter a 13-digit synthetic ID.");
+        if(!id.matches("[0-9]{13}"))throw new Failure(400,"ID_FORMAT","Enter a 13-digit voter ID.");
         String key=Security.key(cfg.pepper(),"voter",id);rate(x,"voter:"+key,10,300);
-        if(cfg.enforceLuhn()&&!Security.luhn(id))throw new Failure(400,"CHECKSUM","Test ID failed the Luhn format check.");
+        if(cfg.enforceLuhn()&&!Security.luhn(id))throw new Failure(400,"CHECKSUM","Check the digits of your voter ID.");
         Province province=Province.parse(string(b,"province",20));
         Voter voter=store.voter(key);
-        if(voter==null)throw new Failure(404,"NOT_REGISTERED","This mock ID is not registered.");
-        if(voter.province()!=province)throw new Failure(403,"WRONG_PROVINCE","This mock voter is registered in another province.");
-        if(voter.voted())throw new Failure(409,"ALREADY_VOTED","This mock voter has already voted.");
+        if(voter==null)throw new Failure(404,"NOT_REGISTERED","This voter ID is not registered. Check the number and try again.");
+        if(voter.province()!=province)throw new Failure(403,"WRONG_PROVINCE","This voter is registered in another province.");
+        if(voter.voted())throw new Failure(409,"ALREADY_VOTED","This voter has already voted.");
         return sessionDetails(issue(x,s,Role.VOTER,key,voter.province()));
     }
     private Object login(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
@@ -192,8 +192,8 @@ public final class App {
     private Object cast(Session s,Map<String,Object>b)throws Exception{
         role(s,Role.VOTER);only(b,"party");
         Party party=Party.valueOf(string(b,"party",10));
-        if(!store.cast(s.subject(),s.province(),party))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This mock voter has already voted or is ineligible.");
-        return Map.of("accepted",true,"province",s.province().name(),"message","Your mock ballot was recorded.");
+        if(!store.cast(s.subject(),s.province(),party))throw new Failure(409,"ALREADY_VOTED","No new ballot was recorded. This voter has already voted or is ineligible.");
+        return Map.of("accepted",true,"province",s.province().name(),"message","Your ballot was recorded.");
     }
     private Object results(Session s,HttpExchange x)throws Exception{
         role(s,Role.ANALYST,Role.ADMIN);

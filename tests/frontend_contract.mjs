@@ -18,7 +18,7 @@ class Element {
   focus(){}
   async trigger(k){for(const fn of this.events[k]??[])await fn({preventDefault(){},target:this});}
 }
-const selectors=new Map(["#main","#nav-voter","#nav-analyst","#sign-out","#breadcrumb","#connection"].map(id=>[id,new Element(id.includes("nav")||id.includes("sign")?"button":"div")]));
+const selectors=new Map(["#main","#sign-out","#breadcrumb","#connection"].map(id=>[id,new Element(id.includes("nav")||id.includes("sign")?"button":"div")]));
 globalThis.Node=Element;
 globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({textContent:String(text)}),querySelector:s=>selectors.get(s),hidden:false};
 globalThis.sessionStorage={getItem:()=>null,setItem:()=>{}};
@@ -46,6 +46,7 @@ function generated(n){
  return Array.from({length:10},(_,i)=>prefix+i).find(s=>[...s].reverse().reduce((sum,x,i)=>sum+(i%2?+x*2>9?+x*2-9:+x*2:+x),0)%10===0);
 }
 try{
+ globalThis.location={pathname:"/"};
  await import("../frontend/src/app.js");
  await waitFor(()=>root.textContent.includes("Verify your eligibility"));
  byId("terminal").value="VOTARA";byId("voter-id").value=generated(2);
@@ -53,22 +54,36 @@ try{
  assert.match(root.textContent,/registered in another province/);
  byId("terminal").value="BALLOTIA";
  await byTag("form").trigger("submit");
- assert.match(root.textContent,/Mock ballot/);
+ assert.match(root.textContent,/Select one party/);
  const radio=find(x=>x.tagName==="input"&&x.attrs.value==="BLUE");
  await radio.trigger("change");
  await byTag("form").trigger("submit");
  assert.match(root.textContent,/Vote recorded/);
  await byText("Finish and return to terminal").trigger("click");
- await selectors.get("#nav-analyst").trigger("click");
+ assert.doesNotMatch(root.textContent,/analyst|admin|mock|synthetic|test ID/i);
+ globalThis.location.pathname="/staff";
+ selectors.set("#sign-out",new Element("button"));
+ await import("../frontend/src/app.js?staff");
+ await waitFor(()=>root.textContent.includes("Analyst sign in"));
  byId("analyst-id").value="90000001";byId("password").value=process.env.DEMO_ANALYST_PASSWORD;
  await byTag("form").trigger("submit");
  await waitFor(()=>root.textContent.includes("Party results"));
  assert.match(root.textContent,/Registered voters/);
  byId("results-region").value="BALLOTIA";await byId("results-region").trigger("change");
  await waitFor(()=>root.textContent.includes("25"));
+ globalThis.location.pathname="/";
+ selectors.set("#sign-out",new Element("button"));
+ await import("../frontend/src/app.js?voter-return");
+ await waitFor(()=>root.textContent.includes("Session in progress"));
+ assert.doesNotMatch(root.textContent,/Party results|analyst|admin/i);
  await selectors.get("#sign-out").trigger("click");
+ assert.match(root.textContent,/Verify your eligibility/);
+ globalThis.location.pathname="/staff";
+ await import("../frontend/src/app.js?staff-return");
+ await waitFor(()=>root.textContent.includes("Analyst sign in"));
  assert.match(root.textContent,/Analyst sign in/);
  console.log("Frontend contract passed (real API + DOM double): wrong province, ballot confirmation, login, dashboard filter, logout.");
+ process.exit(0);
 }catch(error){
  console.error(error);process.exit(1);
 }
