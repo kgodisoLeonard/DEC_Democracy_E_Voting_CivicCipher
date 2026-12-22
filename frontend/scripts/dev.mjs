@@ -13,7 +13,8 @@ http.createServer(async(req,res)=>{
     const upstream=http.request(api,{path:req.url,method:req.method,headers:req.headers},incoming=>{
       res.writeHead(incoming.statusCode,incoming.headers);incoming.pipe(res);
     });
-    upstream.setTimeout(13000,()=>upstream.destroy());
+    // Let the local browser report its own timeout before closing the upstream.
+    upstream.setTimeout(46000,()=>upstream.destroy());
     upstream.on("error",()=>{if(!res.headersSent)res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({message:"API unavailable"}));});
     req.pipe(upstream);return;
   }

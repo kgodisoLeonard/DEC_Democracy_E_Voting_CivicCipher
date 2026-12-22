@@ -16,7 +16,8 @@ export async function api(path, options = {}) {
       method, credentials: "same-origin", cache: "no-store",
       headers: method === "POST" ? {"Content-Type": "application/json", "X-CivicCipher-Request": "1"} : {},
       body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
-      signal: AbortSignal.timeout(12000),
+      // A local API can make several round trips to a remote database.
+      signal: AbortSignal.timeout(["localhost","127.0.0.1"].includes(globalThis.location?.hostname) ? 45000 : 12000),
     });
   } catch {
     throw new ApiError(0, "NETWORK", "Unable to reach the service. Check the connection and try again.");
