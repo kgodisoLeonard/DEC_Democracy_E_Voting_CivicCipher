@@ -17,3 +17,16 @@ The deployment uses the initialized import registry. Leave optional admin creden
 After deployment open /health and check for PostgreSQL and status ok. This endpoint is public for readiness checks. Other paths require the username reviewer and REVIEW_PASSWORD. Verify / opens the voter terminal, /staff prompts for staff credentials and /api/v1/results returns 401 without a staff session. Use separate browser profiles. Share the reviewer password only with invited participants. Voting writes to the connected database. Use a separate initialized database for trials.
 
 Automatic deploys are disabled. Deploy a reviewed commit manually after CI passes. The separate Docker Compose and SSH workflows are for self-hosted staging only.
+
+## Verify an existing analyst
+
+The backend reads accounts from Supabase at sign-in. A new account in the shared registry is available immediately to both deployments using the same ID_PEPPER. Keep ANALYST_ID and ANALYST_PASSWORD only in your ignored local .env for verification. Set REVIEW_PASSWORD there for the hosted check. Quote values containing a hash character.
+
+Run from the project root with Node 22 or later. The hosted check targets https://civiccipher.onrender.com only. Verify the address before using it.
+
+```sh
+node --env-file=.env tests/analyst_access.mjs local
+node --env-file=.env tests/analyst_access.mjs render
+```
+
+Each check opens a session, reads aggregate results, signs out and verifies that the expired session cannot retrieve results. No ballots are submitted.
