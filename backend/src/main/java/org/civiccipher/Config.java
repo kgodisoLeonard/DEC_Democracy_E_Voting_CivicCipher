@@ -41,5 +41,4 @@ record Config(String storage, String bind, int port, String jdbcUrl, String dbUs
             env.getOrDefault("DB_USER","civiccipher"),env.getOrDefault("DB_PASSWORD",""),pepper,mode,
             Path.of(env.getOrDefault("DATA_DIR","private-data")),password,adminId,adminPassword,secure,origin);
     }
-    boolean enforceLuhn() { return dataMode.equals("generated"); }
 }

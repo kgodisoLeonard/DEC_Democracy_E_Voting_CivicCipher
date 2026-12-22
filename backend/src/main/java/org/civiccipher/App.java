@@ -56,9 +56,10 @@ public final class App {
             Session session=currentSession(x);
             Object response=switch(method+" "+path){
                 case "GET /api/v1/context" -> Map.of("simulation",true,"storage",cfg.storage(),"dataMode",cfg.dataMode(),
-                    "checksumRequired",cfg.enforceLuhn(),"provinces",Arrays.stream(Province.values()).map(Province::json).toList(),
+                    "checksumRequired",false,"registrationChecksumRequired",true,"provinces",Arrays.stream(Province.values()).map(Province::json).toList(),
                     "parties",Arrays.stream(Party.values()).map(Party::json).toList());
                 case "GET /api/v1/session" -> sessionDetails(session);
+                case "POST /api/v1/voter/register" -> registerVoter(x,session,body(x));
                 case "POST /api/v1/voter/verify" -> verifyVoter(x,session,body(x));
                 case "POST /api/v1/analyst/login" -> login(x,session,body(x));
                 case "POST /api/v1/logout" -> logout(x,session);
@@ -160,12 +161,25 @@ public final class App {
             throw new Failure(429,"RATE_LIMIT","Too many attempts. Please wait and try again.");
         }
     }
-    private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
-        guestOr(s,Role.VOTER);only(b,"id","province");
+    private String voterKey(HttpExchange x,Map<String,Object>b,boolean registering){
+        only(b,"id","province");
         String id=string(b,"id",13);
         if(!id.matches("[0-9]{13}"))throw new Failure(400,"ID_FORMAT","Enter a 13-digit voter ID.");
         String key=Security.key(cfg.pepper(),"voter",id);rate(x,"voter:"+key,10,300);
-        if(cfg.enforceLuhn()&&!Security.luhn(id))throw new Failure(400,"CHECKSUM","Check the digits of your voter ID.");
+        if(registering&&!Security.luhn(id))throw new Failure(400,"CHECKSUM","This ID failed the registration check. Check all 13 digits and try again.");
+        return key;
+    }
+    private Object registerVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
+        if(s!=null)throw new Failure(403,"ROLE","Sign out before registering.");
+        String key=voterKey(x,b,true);
+        Province province=Province.parse(string(b,"province",20));
+        if(!store.register(key,province))
+            throw new Failure(409,"ALREADY_REGISTERED","This voter ID is already registered. Return to voting to verify it.");
+        return Map.of("registered",true,"province",province.name());
+    }
+    private Object verifyVoter(HttpExchange x,Session s,Map<String,Object>b)throws Exception{
+        guestOr(s,Role.VOTER);
+        String key=voterKey(x,b,false);
         Province province=Province.parse(string(b,"province",20));
         Voter voter=store.voter(key);
         if(voter==null)throw new Failure(404,"NOT_REGISTERED","This voter ID is not registered. Check the number and try again.");

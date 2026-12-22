@@ -60,6 +60,12 @@ npm run dev
 
 Open http://localhost:3000/ on voting terminals. Staff sign in separately at http://localhost:3000/staff on a dedicated browser or device. Both paths share a session within one browser profile. Sign out before changing roles. Memory mode is deliberately loopback-only and resets on shutdown. For Windows, set environment variables with `$env:NAME="value"` before the Java command. Use Docker Compose for persistent PostgreSQL.
 
+## Voter registration
+
+After an unknown ID check, select **Register to vote**, confirm your assigned DEC ID and ballot province, and submit. The terminal returns to verification with those details filled in. Registration increases the voter count without casting a vote. Existing IDs cannot be registered again or moved between provinces.
+
+The simulation allows guests with terminal access to add eligible IDs. Self-registration requires an unused 13-digit ID that passes Luhn in both modes. Verification checks the registry without reapplying Luhn. This does not verify identity. Use assigned fictional IDs only and keep access restricted to invited participants.
+
 ## API contract
 
 | Method | Route | Purpose |
@@ -67,6 +73,7 @@ Open http://localhost:3000/ on voting terminals. Staff sign in separately at htt
 | GET | /health | Readiness and storage mode |
 | GET | /api/v1/context | Fictional provinces/parties and fixture configuration |
 | GET | /api/v1/session | Current role and voter participation status |
+| POST | /api/v1/voter/register | Register an unused DEC ID and province as a guest |
 | POST | /api/v1/voter/verify | Registry and province check |
 | POST | /api/v1/ballot | Submit one mock party choice (voter only) |
 | POST | /api/v1/analyst/login | Analyst or optional admin sign-in |
@@ -81,6 +88,6 @@ With a full JDK, Node 22+ and Python 3, run `bash tests/local-test.sh` for Java 
 
 ## Current limits
 
-The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. The Luhn check applies to generated fixture IDs; 92 supplied IDs do not pass it, so import uses the exact private registry. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
+The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. All supplied IDs are eligible for registry lookup, including the 92 that fail Luhn. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
 
 Restrict use to educational mock demonstrations, private infrastructure, and synthetic records.

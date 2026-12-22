@@ -70,6 +70,11 @@ final class PostgresStore implements Store {
             return rs.next()?new Voter(key,Province.valueOf(rs.getString(1)),rs.getBoolean(2)):null;
         }});
     }
+    public boolean register(String key, Province province)throws Exception{
+        return withConnection(c->update(c,
+            "INSERT INTO voters(voter_key,province) VALUES (?,?) ON CONFLICT(voter_key) DO NOTHING",
+            key,province.name())==1);
+    }
     public Account account(String key)throws Exception{
         return withConnection(c->{try(var ps=statement(c,"SELECT role,password_hash FROM accounts WHERE account_key=?",key);var rs=ps.executeQuery()){
             return rs.next()?new Account(key,Role.valueOf(rs.getString(1)),rs.getString(2)):null;

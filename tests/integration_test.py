@@ -27,7 +27,7 @@ def request(opener,path,data=None,expect=200,guard=True,extra_headers=None):
 
 guest=client()
 context=request(guest,"/api/v1/context")
-assert context["simulation"] and context["checksumRequired"] and len(context["provinces"])==len(context["parties"])==4
+assert context["simulation"] and not context["checksumRequired"] and context["registrationChecksumRequired"] and len(context["provinces"])==len(context["parties"])==4
 assert request(guest,"/health")["status"]=="ok"
 request(guest,"/api/v1/results",expect=401)
 request(guest,"/api/v1/ballot",{"party":"RED"},expect=401)
@@ -74,6 +74,27 @@ assert [p["votes"] for p in overall["parties"]]==[1]*4 and [p["rank"] for p in o
 # The reporting payload only has aggregate keys, no identity fields.
 assert set(overall)=={"scope","registered","participated","ballots","turnout","reconciled","parties","provinces","asOf"}
 assert all(set(p)=={"code","name","color","votes","rank"} for p in overall["parties"])
+registration="/api/v1/voter/register"
+new={"id":mock_id(1001),"province":"LIBERIA"}
+bad=dict(new,id="0000000000001")
+assert not luhn(bad["id"])
+assert request(guest,"/api/v1/voter/verify",bad,expect=404)["code"]=="NOT_REGISTERED"
+assert request(guest,registration,bad,expect=400)["code"]=="CHECKSUM"
+assert request(guest,"/api/v1/voter/verify",bad,expect=404)["code"]=="NOT_REGISTERED"
+request(analyst,registration,new,expect=403)
+request(guest,registration,new,guard=False,expect=403)
+for invalid in [dict(new,id="123"),dict(new,province="UNKNOWN"),dict(new,party="RED")]:
+    request(guest,registration,invalid,expect=400)
+request(guest,registration,dict(new,id=mock_id(26)),expect=409)
+assert request(guest,registration,new)=={"registered":True,"province":"LIBERIA"}
+assert request(guest,"/api/v1/session")["role"]=="GUEST"
+request(guest,registration,dict(new,province="VOTARA"),expect=409)
+request(guest,"/api/v1/voter/verify",dict(new,province="VOTARA"),expect=403)
+assert request(guest,"/api/v1/voter/verify",new)["role"]=="VOTER"
+request(guest,registration,new,expect=403)
+request(guest,"/api/v1/logout",{})
+after=request(analyst,"/api/v1/results")
+assert after["registered"]==101 and after["ballots"]==after["participated"]==4 and after["reconciled"]
 request(analyst,"/api/v1/logout",{});request(analyst,"/api/v1/results",expect=401)
 if os.environ.get("ADMIN_ID"):
     admin=client()

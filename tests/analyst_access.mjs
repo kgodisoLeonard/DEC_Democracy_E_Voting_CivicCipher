@@ -32,7 +32,7 @@ try {
   if (hosted) assert(/; Secure/i.test(session));
   for (const scope of ["","?province=BALLOTIA"]) {
     const report = await (await request("/api/v1/results"+scope,200)).json();
-    assert(report.reconciled && report.registered===(scope ? 25 : 100));
+    assert(report.reconciled && report.registered>=(scope ? 25 : 100));
   }
 } finally {
   await request("/api/v1/logout",200,{});

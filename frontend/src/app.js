@@ -34,14 +34,54 @@ function stepper(active){
     el("li",{className:i===active?"active":i<active?"complete":"", "aria-current":i===active?"step":undefined},
       el("span",{className:"step-number","aria-hidden":"true"},i<active?"✓":i+1),el("span",{},label))));
 }
-function renderVoter(){
+function renderRegistration(voterId,selected){
+  breadcrumb.textContent="Voter registration";
+  const id=el("input",{id:"registration-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{13}",maxlength:"13",autocomplete:"off",required:true,"aria-describedby":"registration-id-hint"});
+  id.value=voterId;
+  const province=el("select",{id:"registration-province",name:"province",required:true},
+    context.provinces.map(p=>el("option",{value:p.code},p.name)));
+  province.value=selected;
+  const feedback=emptyStatus();
+  const back=button("Back to voting",{className:"button button-outline",onClick:()=>{
+    renderVoter(voterId,selected);root.focus();
+  }});
+  const submit=button("Register voter",{type:"submit",className:"button button-primary"});
+  const form=el("form",{className:"form-stack"},
+    field("Voter ID",id,"Use only your assigned 13-digit DEC voter ID."),
+    field("Ballot province",province,"You will vote in this province. Check your selection before registering."),
+    feedback,submit,back);
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const body={id:id.value,province:province.value};
+    submit.disabled=back.disabled=id.disabled=province.disabled=true;
+    submit.textContent="Registering?";feedback.replaceChildren();
+    try{
+      const result=await api("/api/v1/voter/register",{method:"POST",body});
+      saveTerminal(result.province);
+      renderVoter(body.id,result.province,true);
+      root.focus();
+    }catch(error){replaceStatus(feedback,error.message);}
+    finally{
+      submit.disabled=back.disabled=id.disabled=province.disabled=false;
+      submit.textContent="Register voter";
+    }
+  });
+  root.replaceChildren(heading("Voter registration","Register to vote in your province."),
+    el("div",{className:"narrow"},card("Confirm your details","You can select a party after verifying your registration.",form)));
+  root.focus();
+}
+function renderVoter(voterId="",previous=savedTerminal(),registered=false){
+  breadcrumb.textContent="Voting terminal";
   const province=el("select",{id:"terminal",name:"province",required:true},context.provinces.map(p=>el("option",{value:p.code},p.name)));
-  const previous=savedTerminal();
   if(context.provinces.some(p=>p.code===previous))province.value=previous;
   province.addEventListener("change",()=>saveTerminal(province.value));
   const id=el("input",{id:"voter-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{13}",maxlength:"13",autocomplete:"off",required:true,placeholder:"13-digit voter ID","aria-describedby":"voter-id-hint"});
+  id.value=voterId;
   const submit=button("Verify eligibility",{type:"submit",className:"button button-primary button-full"});
   const feedback=emptyStatus();
+  if(registered)replaceStatus(feedback,"Registration successful. Verify your ID to continue to your ballot.","success");
+  id.addEventListener("input",()=>feedback.replaceChildren());
+  province.addEventListener("change",()=>feedback.replaceChildren());
   const form=el("form",{className:"form-stack"},field("Terminal province",province),
     field("Voter ID",id,"Enter the 13 digits on your DEC voter ID, including any leading zeros."),submit,feedback);
   form.addEventListener("submit",async event=>{
@@ -49,8 +89,13 @@ function renderVoter(){
     try{
       session=await api("/api/v1/voter/verify",{method:"POST",body:{id:id.value,province:province.value}});
       id.value="";render();root.focus();
-    }catch(error){replaceStatus(feedback,error.message);}
-    finally{submit.disabled=false;submit.textContent="Verify eligibility";}
+    }catch(error){
+      replaceStatus(feedback,error.message);
+      if(error.code==="NOT_REGISTERED"){
+        feedback.append(button("Register to vote",{className:"button button-outline button-full",
+          onClick:()=>renderRegistration(id.value,province.value)}));
+      }
+    }finally{submit.disabled=false;submit.textContent="Verify eligibility";}
   });
   const regions=el("div",{className:"province-grid"},context.provinces.map((p,i)=>el("div",{className:"province-item"},el("span",{className:"province-icon","aria-hidden":"true"},["N","E","W","S"][i]),el("div",{},el("strong",{},p.name),el("small",{},p.motto)))));
   root.replaceChildren(

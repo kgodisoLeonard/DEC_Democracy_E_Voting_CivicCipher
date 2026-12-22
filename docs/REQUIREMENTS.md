@@ -6,7 +6,7 @@ Scope: four fictional provinces (Ballotia, Liberia, Votara, Franchisia), four fi
 |---|---|---|
 | FR-01.1 | Enter synthetic ID | Exactly 13 digits, leading zeroes retained |
 | FR-01.2 | Match registered voter | Registry lookup required; reject unknown ID |
-| FR-01.3 | Luhn verification | Generated test IDs pass checksum; supplied registry mode does not enforce incompatible checksum |
+| FR-01.3 | Luhn verification | Only new self-registrations must pass Luhn. Registered voters are checked by ID, province and voting status. |
 | FR-02.1 | Province-specific terminal | Configured demo terminal province must match registry |
 | FR-02.2 | Select one party | Four fixed options, one choice |
 | FR-02.3 | Prevent repeat vote | Atomic conditional update plus ballot insert; repeat returns conflict |

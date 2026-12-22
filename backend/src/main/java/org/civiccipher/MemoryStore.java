@@ -16,6 +16,9 @@ final class MemoryStore implements Store {
         for (var p:Province.values()) counts.put(p,new EnumMap<>(Party.class));
     }
     public synchronized Voter voter(String key) { return voters.get(key); }
+    public synchronized boolean register(String key, Province province) {
+        return voters.putIfAbsent(key,new Voter(key,province,false))==null;
+    }
     public synchronized Account account(String key) { return accounts.get(key); }
     public synchronized void putSession(Session s) { sessions.put(s.digest(),s); }
     public synchronized Session session(String digest) {

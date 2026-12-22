@@ -5,6 +5,7 @@ import static org.civiccipher.Election.*;
 
 interface Store extends AutoCloseable {
     Voter voter(String key) throws Exception;
+    boolean register(String key, Province province) throws Exception;
     Account account(String key) throws Exception;
     void putSession(Session session) throws Exception;
     Session session(String digest) throws Exception;

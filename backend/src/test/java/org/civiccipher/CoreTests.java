@@ -52,10 +52,15 @@ public final class CoreTests {
             Files.writeString(dir.resolve("voters.csv"),voterCsv);
             Files.writeString(dir.resolve("analysts.csv"),analystCsv);
             var importCfg=Config.from(Map.of("STORAGE","memory","DATA_MODE","import","DATA_DIR",dir.toString(),"ID_PEPPER",pepper));
-            assert !importCfg.enforceLuhn();assert !Security.luhn(first);assertions+=2;
+            assert !Security.luhn(first);assertions++;
             Dataset imported=Dataset.load(importCfg);
             assert imported.voters().size()==100;assert imported.accounts().size()==10;assertions+=2;
-            assert imported.voters().getFirst().key().equals(Security.key(pepper,"voter",first));assertions++;
+            var importedStore=new MemoryStore(imported);
+            for(int n=1;n<=100;n++){
+                String supplied=String.format(Locale.ROOT,"0000000%06d",n);
+                assert importedStore.voter(Security.key(pepper,"voter",supplied))!=null;
+                assertions++;
+            }
         }finally{
             Files.deleteIfExists(dir.resolve("voters.csv"));Files.deleteIfExists(dir.resolve("analysts.csv"));Files.deleteIfExists(dir);
         }
