@@ -187,6 +187,10 @@ jobs:
       PUBLIC_ORIGIN: http://127.0.0.1:18081
     steps:
       - uses: actions/checkout@v4
+      - name: Verify fail-closed container startup and readiness ordering
+        run: |
+          bash -n deploy/vercel-start.sh
+          python3 tests/vercel_startup_test.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
