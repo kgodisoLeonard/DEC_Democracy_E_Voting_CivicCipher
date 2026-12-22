@@ -24,6 +24,7 @@ globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({
 globalThis.sessionStorage={getItem:()=>null,setItem:()=>{}};
 const originalFetch=globalThis.fetch;
 const cookies=new Map();
+let discardReviewerCookie=false;
 const base=(process.env.BASE_URL??"http://127.0.0.1:3000").replace(/\/$/,"");
 globalThis.fetch=async(path,opt={})=>{
   const headers=new Headers(opt.headers);
@@ -34,7 +35,7 @@ globalThis.fetch=async(path,opt={})=>{
     const [pair]=header.split(";");const i=pair.indexOf("=");
     if(i<0)continue;
     if(/Max-Age=0/i.test(header))cookies.delete(pair.slice(0,i));
-    else cookies.set(pair.slice(0,i),pair.slice(i+1));
+    else if(!(discardReviewerCookie&&pair.startsWith("cc_review=")))cookies.set(pair.slice(0,i),pair.slice(i+1));
   }
   return res;
 };
@@ -58,12 +59,18 @@ try{
    byId("review-password").value="incorrect-password";
    await byTag("form").trigger("submit");
    assert.match(root.textContent,/Invalid reviewer username or password/);
+   discardReviewerCookie=true;
+   byId("review-password").value=process.env.APP_REVIEW_PASSWORD;
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/session was not retained/);
+   discardReviewerCookie=false;
+   byId("review-username").value=" reviewer ";
    byId("review-password").value=process.env.APP_REVIEW_PASSWORD;
    await byTag("form").trigger("submit");
    await waitFor(()=>root.textContent.includes("Election status"));
    await byText("Lock review portal").trigger("click");
    assert.match(root.textContent,/Welcome to CivicCipher/);
-   console.log("Reviewer UI contract passed: protected entry, invalid login, successful login and lock.");
+   console.log("Reviewer UI contract passed: protected entry, invalid login, missing-cookie feedback, successful login and lock.");
    process.exit(0);
  }
  await waitFor(()=>root.textContent.includes("Verify your eligibility"));

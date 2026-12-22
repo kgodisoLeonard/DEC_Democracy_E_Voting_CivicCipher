@@ -4,7 +4,7 @@ Vercel Container Runtime is beta. It uses Vercel Functions, scales down when idl
 
 ## CLI migration
 
-From a reviewed clean main branch: install Vercel CLI with `npm install -g vercel`, run `vercel login`, `vercel link` in the repository root (not frontend/), and select a new dedicated Vercel project. Run `vercel project update --framework container --yes`. Use a project with Fluid compute enabled.
+From a reviewed clean main branch: install Vercel CLI with `npm install -g vercel`, run `vercel login`, `vercel link` in the repository root (not frontend/), and select a new dedicated Vercel project. Select the detected `civiccipher` container service from `vercel.json`. Do not set a top-level `framework` when `services` is present. Use a project with Fluid compute enabled.
 
 Configure the production environment with `vercel env add NAME production`, entering values in the CLI prompt. Use `--sensitive` for secrets. Never commit secrets; the ignore files exclude private data. Required variables:
 
@@ -22,5 +22,11 @@ Vercel image startup requires the existing initialized fictional import registry
 Deploy only after the CI checks pass: `vercel deploy --prod`. Use the production alias returned by the CLI. Verify `/health`, the branded login at `/` and `/staff`, and the unauthenticated JSON denial from `/api/v1/context` (HTTP 401, REVIEW_REQUIRED, no Basic Auth challenge). Do not submit integration-test ballots to the hosted registry. Test with an isolated initialized fictional database if a full hosted trial is needed.
 
 Keep the previous deployment intact until Vercel health and authorization checks pass. Avoid concurrent voting on different deployments sharing the same registry. After migration, close/suspend the previous Render demo once the team confirms the cutover. The legacy Render config remains for rollback; its browser Basic Auth behavior is intentionally unchanged.
+
+## Reviewer login troubleshooting
+
+Use the stable project URL, not a unique preview or deployment URL. Set `PUBLIC_ORIGIN` to the same HTTPS origin without a trailing slash. The reviewer username is `reviewer`; its password is `APP_REVIEW_PASSWORD` in the environment for that deployment, not Render’s `REVIEW_PASSWORD` or an analyst password. To rotate that secret, run `vercel env add APP_REVIEW_PASSWORD production --sensitive --force` interactively, then `vercel deploy --prod` from the reviewed branch. Never enter a literal secret in a command or commit it. Do not change the registry pepper or re-import the dataset to fix a password.
+
+Check `https://dec-democracy-e-voting-civic-cipher.vercel.app/health` and the API response code: `REVIEW_INVALID` = invalid reviewer credential; `CREDENTIALS` = invalid analyst credential; `ORIGIN` = URL and `PUBLIC_ORIGIN` disagree; `REVIEW_REQUIRED` after a successful login = missing/expired reviewer session. `NOT_READY` points to database availability. Preview deployments require separately configured preview secrets and must not be used against the shared registry for ballot tests.
 
 Reference: https://vercel.com/docs/functions/runtimes/container
