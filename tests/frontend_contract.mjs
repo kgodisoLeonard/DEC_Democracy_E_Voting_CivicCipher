@@ -23,15 +23,20 @@ globalThis.Node=Element;
 globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({textContent:String(text)}),querySelector:s=>selectors.get(s),hidden:false};
 globalThis.sessionStorage={getItem:()=>null,setItem:()=>{}};
 const originalFetch=globalThis.fetch;
-let cookie="";
+const cookies=new Map();
+let discardReviewerCookie=false;
 const base=(process.env.BASE_URL??"http://127.0.0.1:3000").replace(/\/$/,"");
 globalThis.fetch=async(path,opt={})=>{
   const headers=new Headers(opt.headers);
-  if(cookie)headers.set("Cookie",cookie);
+  if(cookies.size)headers.set("Cookie",[...cookies.entries()].map(([key,val])=>key+"="+val).join("; "));
   if(opt.method==="POST")headers.set("Origin",base);
   const res=await originalFetch(base+path,{...opt,headers});
-  const setCookie=res.headers.get("set-cookie");
-  if(setCookie)cookie=setCookie.split(";")[0];
+  for(const header of res.headers.getSetCookie()){
+    const [pair]=header.split(";");const i=pair.indexOf("=");
+    if(i<0)continue;
+    if(/Max-Age=0/i.test(header))cookies.delete(pair.slice(0,i));
+    else if(!(discardReviewerCookie&&pair.startsWith("cc_review=")))cookies.set(pair.slice(0,i),pair.slice(i+1));
+  }
   return res;
 };
 const root=selectors.get("#main");
@@ -48,31 +53,47 @@ function generated(n){
 try{
  globalThis.location={pathname:"/"};
  await import("../frontend/src/app.js");
+ if(process.env.REGISTRATION_UI_ONLY==="1"){
+   await waitFor(()=>root.textContent.includes("Register your voter ID"));
+   byId("terminal").value="LIBERIA";
+   byId("voter-id").value="0000000000101";
+   await byTag("form").trigger("submit");
+   await byText("Register to vote").trigger("click");
+   assert.equal(byId("voter-id").value,"0000000000101");
+   assert.equal(byId("terminal").value,"LIBERIA");
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/Check all 13 digits/);
+   byId("voter-id").value=generated(1002);
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/Registration successful/);
+   assert.equal(byId("voter-id").value,"");
+   console.log("Registration UI passed");
+   process.exit(0);
+ }
+ if(process.env.REVIEW_GATE_UI_ONLY==="1"){
+   await waitFor(()=>root.textContent.includes("Welcome to CivicCipher"));
+   byId("review-username").value="reviewer";
+   byId("review-password").value="incorrect-password";
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/Invalid reviewer username or password/);
+   discardReviewerCookie=true;
+   byId("review-password").value=process.env.APP_REVIEW_PASSWORD;
+   await byTag("form").trigger("submit");
+   assert.match(root.textContent,/session was not retained/);
+   discardReviewerCookie=false;
+   byId("review-username").value=" reviewer ";
+   byId("review-password").value=process.env.APP_REVIEW_PASSWORD;
+   await byTag("form").trigger("submit");
+   await waitFor(()=>root.textContent.includes("Election status"));
+   await byText("Lock review portal").trigger("click");
+   assert.match(root.textContent,/Welcome to CivicCipher/);
+   console.log("Reviewer UI contract passed: protected entry, invalid login, missing-cookie feedback, successful login and lock.");
+   process.exit(0);
+ }
  await waitFor(()=>root.textContent.includes("Verify your eligibility"));
- byId("terminal").value="VOTARA";byId("voter-id").value=generated(1002);
- await byTag("form").trigger("submit");
- await byText("Register to vote").trigger("click");
- assert.equal(byId("registration-id").value,generated(1002));
- assert.equal(byId("registration-province").value,"VOTARA");
- await byText("Back to voting").trigger("click");
- await byTag("form").trigger("submit");
- await byText("Register to vote").trigger("click");
- byId("registration-id").value="0000000000001";
- await byTag("form").trigger("submit");
- assert.match(root.textContent,/failed the registration check/);
- byId("registration-id").value=generated(1002);
- byId("registration-province").value="LIBERIA";
- await byTag("form").trigger("submit");
- assert.match(root.textContent,/Registration successful/);
- assert.equal(byId("terminal").value,"LIBERIA");
- assert.equal(byId("voter-id").value,generated(1002));
- await byTag("form").trigger("submit");
- assert.match(root.textContent,/Select one party/);
- await byText("Cancel").trigger("click");
  byId("terminal").value="VOTARA";byId("voter-id").value=generated(2);
  await byTag("form").trigger("submit");
  assert.match(root.textContent,/registered in another province/);
- assert.doesNotMatch(root.textContent,/Register to vote/);
  byId("terminal").value="BALLOTIA";
  await byTag("form").trigger("submit");
  assert.match(root.textContent,/Select one party/);
@@ -90,6 +111,7 @@ try{
  await byTag("form").trigger("submit");
  await waitFor(()=>root.textContent.includes("Party results"));
  assert.match(root.textContent,/Registered voters/);
+ assert.match(root.textContent,/Pre-registered/);
  byId("results-region").value="BALLOTIA";await byId("results-region").trigger("change");
  await waitFor(()=>root.textContent.includes("25"));
  globalThis.location.pathname="/";

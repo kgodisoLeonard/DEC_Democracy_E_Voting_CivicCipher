@@ -5,12 +5,13 @@ import static org.civiccipher.Election.*;
 
 interface Store extends AutoCloseable {
     Voter voter(String key) throws Exception;
-    boolean register(String key, Province province) throws Exception;
     Account account(String key) throws Exception;
     void putSession(Session session) throws Exception;
     Session session(String digest) throws Exception;
     void deleteSession(String digest) throws Exception;
-    boolean cast(String voterKey, Province province, Party party) throws Exception;
+    boolean enroll(String voterKey, Province province, ElectionSchedule schedule) throws Exception;
+    boolean register(String voterKey, Province province, ElectionSchedule schedule) throws Exception;
+    boolean cast(String voterKey, Province province, Party party, ElectionSchedule schedule) throws Exception;
     List<Row> report(Province province) throws Exception;
     void health() throws Exception;
     void prune() throws Exception;

@@ -1,13 +1,67 @@
-import { api } from "./api.js";
+import { api as rawApi } from "./api.js";
 import { el, button, field, heading, card, badge, notice, emptyStatus, replaceStatus, provinceName, formatNumber, formatPercent } from "./components.js";
 
 const root=document.querySelector("#main");
 const tab=location.pathname==="/staff"?"analyst":"voter";
 const signOut=document.querySelector("#sign-out");
+const reviewLock=document.querySelector("#review-lock");
 const breadcrumb=document.querySelector("#breadcrumb");
 const connection=document.querySelector("#connection");
 let context=null,session={role:"GUEST"},poll=null,generation=0,scope="ALL";
 
+async function api(path,options){
+  try{return await rawApi(path,options);}
+  catch(error){
+    if(error.code==="REVIEW_REQUIRED"){context=null;session={role:"GUEST"};renderReviewerLogin();}
+    throw error;
+  }
+}
+async function lockReview(){
+  try{await rawApi("/api/v1/reviewer/logout",{method:"POST"});context=null;session={role:"GUEST"};renderReviewerLogin();}
+  catch(error){root.prepend(notice(error.message,"error"));}
+}
+function authLayout(title,description,form,extra,reviewer=false){
+  root.className="content auth-content";
+  root.replaceChildren(el("section",{className:"auth-shell"},
+    el("div",{className:"auth-map"},
+      el("div",{className:"auth-map-brand"},el("span",{className:"brand-mark","aria-hidden":"true"},"✓"),el("div",{},el("strong",{},"CivicCipher"),el("small",{},"Democracy Land Electoral Commission"))),
+      el("div",{className:"auth-map-caption"},el("h2",{},"The Cradle of Choice"),el("p",{},"Ballotia · Democracy Land"))),
+    el("div",{className:"auth-panel"},
+      el("div",{className:"auth-panel-inner"},
+        el("div",{className:"auth-title"},el("h1",{},title),el("p",{},description)),
+        form,extra,
+        ...(!reviewer&&context?.reviewerEnabled?[button("Lock review portal",{className:"button button-outline button-full",onClick:lockReview})]:[]),
+        el("p",{className:"auth-footer"},"CivicCipher · DEC election portal")))));
+}
+function renderReviewerLogin(){
+  stopPolling();
+  signOut.hidden=true;
+  if(reviewLock)reviewLock.hidden=true;
+  setConnection(true,"Sign-in required");
+  const user=el("input",{id:"review-username",name:"username",type:"text",maxlength:"64",autocomplete:"username",required:true,placeholder:"Reviewer username"});
+  const pass=el("input",{id:"review-password",name:"password",type:"password",maxlength:"128",autocomplete:"current-password",required:true,placeholder:"Enter your password"});
+  const submit=button("Sign in",{type:"submit",className:"button button-primary button-full"});
+  const feedback=emptyStatus();
+  const form=el("form",{className:"form-stack"},field("Username",user),field("Password",pass),submit,feedback);
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();submit.disabled=true;submit.textContent="Signing in…";feedback.replaceChildren();
+    try{
+      await rawApi("/api/v1/reviewer/login",{method:"POST",body:{username:user.value.trim(),password:pass.value}});
+      pass.value="";
+      try{await loadSession();}
+      catch(error){
+        if(error.code==="REVIEW_REQUIRED"){
+          replaceStatus(feedback,"Sign-in was accepted, but the session was not retained. Use the official HTTPS address and allow site cookies.");
+          return;
+        }
+        throw error;
+      }
+      root.focus();
+    }catch(error){replaceStatus(feedback,error.message);pass.value="";}
+    finally{submit.disabled=false;submit.textContent="Sign in";}
+  });
+  authLayout("Welcome to CivicCipher","Sign in with your invited reviewer account.",form,notice("Private demonstration access. Use only your assigned DEC credentials."),true);
+}
 function setConnection(online,text) {
   connection.className="badge "+(online?"badge-success":"badge-neutral");
   connection.replaceChildren(el("span",{className:"status-dot"}),text);
@@ -18,94 +72,73 @@ function savedTerminal(){try{return sessionStorage.getItem("dec-terminal")??"BAL
 function saveTerminal(value){try{sessionStorage.setItem("dec-terminal",value);}catch{}}
 function updateShell() {
   signOut.hidden=session.role==="GUEST";
+  if(reviewLock)reviewLock.hidden=!context?.reviewerEnabled;
   breadcrumb.textContent=tab==="voter"?"Voting terminal":"Election analytics";
 }
 async function logout(){
   stopPolling();
   signOut.disabled=true;
   try{await api("/api/v1/logout",{method:"POST"});session={role:"GUEST"};render();}
-  catch(error){root.prepend(notice(error.message,"error"));if(["ANALYST","ADMIN"].includes(session.role)&&tab==="analyst")renderDashboard();}
+  catch(error){if(error.code!=="REVIEW_REQUIRED"){root.prepend(notice(error.message,"error"));if(["ANALYST","ADMIN"].includes(session.role)&&tab==="analyst")renderDashboard();}}
   finally{signOut.disabled=false;}
 }
 signOut.addEventListener("click",logout);
+reviewLock?.addEventListener("click",lockReview);
 
 function stepper(active){
   return el("ol",{className:"stepper","aria-label":"Voting progress"},["Verify eligibility","Select party","Confirmation"].map((label,i)=>
     el("li",{className:i===active?"active":i<active?"complete":"", "aria-current":i===active?"step":undefined},
       el("span",{className:"step-number","aria-hidden":"true"},i<active?"✓":i+1),el("span",{},label))));
 }
-function renderRegistration(voterId,selected){
-  breadcrumb.textContent="Voter registration";
-  const id=el("input",{id:"registration-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{13}",maxlength:"13",autocomplete:"off",required:true,"aria-describedby":"registration-id-hint"});
-  id.value=voterId;
-  const province=el("select",{id:"registration-province",name:"province",required:true},
-    context.provinces.map(p=>el("option",{value:p.code},p.name)));
-  province.value=selected;
-  const feedback=emptyStatus();
-  const back=button("Back to voting",{className:"button button-outline",onClick:()=>{
-    renderVoter(voterId,selected);root.focus();
-  }});
-  const submit=button("Register voter",{type:"submit",className:"button button-primary"});
-  const form=el("form",{className:"form-stack"},
-    field("Voter ID",id,"Use only your assigned 13-digit DEC voter ID."),
-    field("Ballot province",province,"You will vote in this province. Check your selection before registering."),
-    feedback,submit,back);
-  form.addEventListener("submit",async event=>{
-    event.preventDefault();
-    const body={id:id.value,province:province.value};
-    submit.disabled=back.disabled=id.disabled=province.disabled=true;
-    submit.textContent="Registering?";feedback.replaceChildren();
-    try{
-      const result=await api("/api/v1/voter/register",{method:"POST",body});
-      saveTerminal(result.province);
-      renderVoter(body.id,result.province,true);
-      root.focus();
-    }catch(error){replaceStatus(feedback,error.message);}
-    finally{
-      submit.disabled=back.disabled=id.disabled=province.disabled=false;
-      submit.textContent="Register voter";
-    }
-  });
-  root.replaceChildren(heading("Voter registration","Register to vote in your province."),
-    el("div",{className:"narrow"},card("Confirm your details","You can select a party after verifying your registration.",form)));
-  root.focus();
+function scheduleCard(){
+  const schedule=context.electionSchedule;
+  const date=value=>value?new Date(value).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg",dateStyle:"medium",timeStyle:"short"}):"Not configured";
+  return card("Election schedule","South African time (SAST)",el("dl",{className:"schedule-list"},
+    ...[["Registration opens",schedule.registrationOpensAt],["Registration closes",schedule.registrationClosesAt],["Voting opens",schedule.votingOpensAt],["Voting closes",schedule.votingClosesAt]].flatMap(([label,value])=>[el("dt",{},label),el("dd",{},date(value))])));
 }
-function renderVoter(voterId="",previous=savedTerminal(),registered=false){
-  breadcrumb.textContent="Voting terminal";
+function renderClosed(){
+  const explanations={UNSCHEDULED:"Election dates have not been configured.",BEFORE_REGISTRATION:"Registration has not started.",REGISTRATION_CLOSED:"Registration has closed. Return when voting opens.",ELECTION_CLOSED:"Voting has ended."};
+  const description=explanations[context.electionSchedule.phase]??"The election is not open.";
+  if(session.role==="GUEST")authLayout("Election status",description,scheduleCard(),null);
+  else root.replaceChildren(heading("Election status",description),scheduleCard());
+}
+function renderVoter(registration=false,details=null,success=""){
+  const enrolling=registration && details!==null;
+  const action=enrolling?"Confirm registration":registration?"Register voter ID":"Verify eligibility";
   const province=el("select",{id:"terminal",name:"province",required:true},context.provinces.map(p=>el("option",{value:p.code},p.name)));
+  const previous=details?.province??savedTerminal();
   if(context.provinces.some(p=>p.code===previous))province.value=previous;
   province.addEventListener("change",()=>saveTerminal(province.value));
   const id=el("input",{id:"voter-id",name:"id",type:"text",inputmode:"numeric",pattern:"[0-9]{13}",maxlength:"13",autocomplete:"off",required:true,placeholder:"13-digit voter ID","aria-describedby":"voter-id-hint"});
-  id.value=voterId;
-  const submit=button("Verify eligibility",{type:"submit",className:"button button-primary button-full"});
+  id.value=details?.id??"";
+  const submit=button(action,{type:"submit",className:"button button-primary button-full"});
   const feedback=emptyStatus();
-  if(registered)replaceStatus(feedback,"Registration successful. Verify your ID to continue to your ballot.","success");
+  if(success)replaceStatus(feedback,success,"success");
   id.addEventListener("input",()=>feedback.replaceChildren());
-  province.addEventListener("change",()=>feedback.replaceChildren());
-  const form=el("form",{className:"form-stack"},field("Terminal province",province),
+  const form=el("form",{className:"form-stack"},field(enrolling?"Ballot province":"Terminal province",province),
     field("Voter ID",id,"Enter the 13 digits on your DEC voter ID, including any leading zeros."),submit,feedback);
+  if(enrolling)form.append(button("Back",{className:"button button-outline",onClick:()=>{if(!submit.disabled)renderVoter(true);}}));
   form.addEventListener("submit",async event=>{
-    event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";feedback.replaceChildren();
+    event.preventDefault();submit.disabled=true;submit.textContent=registration?"Registering…":"Verifying…";feedback.replaceChildren();
     try{
-      session=await api("/api/v1/voter/verify",{method:"POST",body:{id:id.value,province:province.value}});
-      id.value="";render();root.focus();
+      const result=await api(enrolling?"/api/v1/voter/self-register":registration?"/api/v1/voter/register":"/api/v1/voter/verify",{method:"POST",body:{id:id.value,province:province.value}});
+      id.value="";
+      if(enrolling){saveTerminal(result.province);renderVoter(true,null,result.message);root.focus();}
+      else if(registration){replaceStatus(feedback,result.message,"success");}
+      else{session=result;render();root.focus();}
     }catch(error){
       replaceStatus(feedback,error.message);
-      if(error.code==="NOT_REGISTERED"){
+      if(registration&&!enrolling&&error.code==="NOT_REGISTERED"){
         feedback.append(button("Register to vote",{className:"button button-outline button-full",
-          onClick:()=>renderRegistration(id.value,province.value)}));
+          onClick:()=>{renderVoter(true,{id:id.value,province:province.value});root.focus();}}));
       }
-    }finally{submit.disabled=false;submit.textContent="Verify eligibility";}
+    }finally{submit.disabled=false;submit.textContent=action;}
   });
-  const regions=el("div",{className:"province-grid"},context.provinces.map((p,i)=>el("div",{className:"province-item"},el("span",{className:"province-icon","aria-hidden":"true"},["N","E","W","S"][i]),el("div",{},el("strong",{},p.name),el("small",{},p.motto)))));
-  root.replaceChildren(
-    heading("Voting terminal","Verify your eligibility to vote.",badge("Voter portal","success")),
-    stepper(0),
-    el("div",{className:"portal-grid"},
-      card("Verify your eligibility","Select the province where this terminal is configured.",form),
-      el("div",{className:"stack"},card("Democracy Land","Four provinces participate in this election.",regions),
-        notice("Vote in the province where you are registered. Checking your ID does not cast a vote.")))
-  );
+  authLayout(enrolling?"Confirm your voter ID and province":registration?"Register your voter ID":"Verify your eligibility",
+    registration?"Complete registration before the voting period begins.":"Enter your DEC voter ID and assigned province.",
+    form,el("div",{className:"auth-schedule"},scheduleCard(),
+      notice(registration?"Registration does not cast a vote. Return during the voting window.":"Checking your ID does not cast a vote.")));
+
 }
 function renderBallot(){
   let selected="";
@@ -155,10 +188,9 @@ function renderAnalystLogin(){
     catch(error){replaceStatus(feedback,error.message);pass.value="";}
     finally{submit.disabled=false;submit.textContent="Sign in";}
   });
-  root.replaceChildren(heading("Election analytics","Authorised analysts and CivicCipher administrators can monitor the election."),el("div",{className:"portal-grid"},
-    card("Analyst sign in","Use your DEC analyst ID and password.",form),
-    card("Grand Parliament","The dashboard shows combined counts across all provinces.",el("div",{className:"feature-list"},
-      ["Registered voters and turnout","Party counts and rankings","Province and overall reporting","Ballot and participation reconciliation"].map(t=>el("div",{},el("span",{"aria-hidden":"true",className:"feature-check"},"✓"),el("span",{},t)))))));
+  authLayout("Analyst sign in","Access election reports using your DEC analyst ID and password.",form,
+    notice("Authorised staff can view combined voting and participation statistics."));
+
 }
 function metric(label,value,detail){
   return el("article",{className:"card metric"},el("p",{},label),el("strong",{},value),el("small",{},detail));
@@ -176,7 +208,7 @@ function participationCard(report){
 }
 function reportView(report){
   return [
-    el("div",{className:"metrics"},metric("Registered voters",formatNumber(report.registered),"In selected view"),metric("Votes cast",formatNumber(report.ballots),"Accepted ballots"),metric("Turnout",formatPercent(report.turnout),"Share of registered voters"),metric("Reconciliation",report.reconciled?"Matched":"Mismatch",report.reconciled?"Ballots match participation":"Review required")),
+    el("div",{className:"metrics"},metric("Registered voters",formatNumber(report.registered),"Eligible voter roll"),metric("Pre-registered",formatNumber(report.preRegistered),"Completed pre-registration"),metric("Votes cast",formatNumber(report.ballots),"Accepted ballots"),metric("Turnout",formatPercent(report.turnout),"Share of registered voters"),metric("Reconciliation",report.reconciled?"Matched":"Mismatch",report.reconciled?"Ballots match participation":"Review required")),
     el("div",{className:"analytics-grid"},partyChart(report),participationCard(report)),
     notice(report.reconciled?"Counts reconcile for the selected provinces.":"An inconsistency was detected between ballot and participation totals.",""+(report.reconciled?"success":"error"))
   ];
@@ -212,23 +244,49 @@ function renderDashboard(){
   load();poll=setInterval(()=>{if(!document.hidden)load();},3000);
 }
 function render(){
-  stopPolling();updateShell();
+  stopPolling();root.className="content";updateShell();
   if(session.role!=="GUEST" && (tab==="voter")!==(session.role==="VOTER")){
     root.replaceChildren(heading("Session in progress","Sign out of the current session before continuing."));
     return;
   }
   if(tab==="voter"){
-    if(session.role==="VOTER")session.voted?renderConfirmation():renderBallot();
-    else renderVoter();
+    const phase=context.electionSchedule.phase;
+    if(session.role==="VOTER"&&session.voted)renderConfirmation();
+    else if(phase==="VOTING_OPEN")session.role==="VOTER"?renderBallot():renderVoter();
+    else if(phase==="REGISTRATION_OPEN"&&session.role==="GUEST")renderVoter(true);
+    else renderClosed();
+    const currentGeneration=generation;
+    let loading=false;
+    poll=setInterval(async()=>{
+      if(document.hidden||loading||currentGeneration!==generation)return;
+      loading=true;
+      try{
+        const updated=await api("/api/v1/context");
+        if(currentGeneration!==generation)return;
+        const changed=updated.electionSchedule.phase!==context.electionSchedule.phase;
+        context=updated;
+        setConnection(true,"Connected");
+        if(changed)render();
+      }catch{if(currentGeneration===generation)setConnection(false,"Unavailable");}
+      finally{loading=false;}
+    },5000);
   }else if(session.role==="ANALYST"||session.role==="ADMIN")renderDashboard();
   else renderAnalystLogin();
 }
+async function loadSession(){
+  const nextContext=await rawApi("/api/v1/context");
+  const nextSession=await rawApi("/api/v1/session");
+  context=nextContext;session=nextSession;
+  setConnection(true,"Connected");
+  render();
+}
 async function init(){
-  try{
-    context=await api("/api/v1/context");session=await api("/api/v1/session");
-    setConnection(true,"Connected");
-    render();
-  }catch(error){
+  try{await loadSession();}
+  catch(error){
+    if(error.code==="REVIEW_REQUIRED"){
+      context=null;session={role:"GUEST"};renderReviewerLogin();return;
+    }
+    root.className="content";
     setConnection(false,"Unavailable");
     root.replaceChildren(heading("Service unavailable","The voting portal needs the Java API to operate."),
       card("Connection problem",null,notice(error.message,"error"),button("Retry",{className:"button button-primary",onClick:init})));

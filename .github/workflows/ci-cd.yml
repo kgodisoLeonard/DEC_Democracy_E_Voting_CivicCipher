@@ -45,6 +45,9 @@ jobs:
           PORT: '18080'
           BASE_URL: http://127.0.0.1:18080
         run: |
+          set -a
+          eval "$(python3 tests/schedule_fixture.py --format env)"
+          set +a
           java -jar backend/target/dec-api.jar > /tmp/dec-api.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -73,7 +76,11 @@ jobs:
         with:
           node-version: '22'
       - name: Build isolated frontend, API and database
-        run: docker compose up --build -d
+        run: docker compose build
+      - name: Configure isolated mock election dates
+        run: python3 tests/schedule_fixture.py --format env >> "$GITHUB_ENV"
+      - name: Start isolated services
+        run: docker compose up --no-build -d
       - name: Integration through frontend proxy
         run: |
           for i in $(seq 1 90); do
@@ -99,7 +106,7 @@ jobs:
           client.open(req).close()
           with client.open(base+"/api/v1/results") as r:
               result=json.load(r)
-          assert result["ballots"]==4 and result["reconciled"]
+          assert result["ballots"]==4 and result["preRegistered"]==6 and result["reconciled"]
           PY
       - name: Frontend event wiring against persistent mock API
         run: node tests/frontend_contract.mjs
@@ -136,9 +143,47 @@ jobs:
           test "$(curl -su reviewer:ci-reviewer-fixture -o /dev/null -w '%{http_code}' "$base/api/v1/results")" = 401
       - if: failure()
         run: docker logs render-check || true
+  vercel-image:
+    runs-on: ubuntu-latest
+    env:
+      APP_REVIEW_PASSWORD: ci-reviewer-fixture-only
+      DEMO_ANALYST_PASSWORD: ci-analyst-fixture
+      BASE_URL: http://127.0.0.1:18081
+      PUBLIC_ORIGIN: http://127.0.0.1:18081
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build Vercel container
+        run: docker build -t civic-vercel .
+      - name: Check branded gate with disposable generated in-memory API
+        run: |
+          set -euo pipefail
+          # Only the test container uses memory storage and HTTP cookies.
+          sed -e 's/STORAGE=postgresql DATA_MODE=import COOKIE_SECURE=true/STORAGE=memory DATA_MODE=generated COOKIE_SECURE=false/' \
+              -e '/^unset ADMIN_ID/a export DEMO_ANALYST_PASSWORD=ci-analyst-fixture' \
+              deploy/vercel-start.sh > "$RUNNER_TEMP/vercel-ci-start.sh"
+          chmod 644 "$RUNNER_TEMP/vercel-ci-start.sh"
+          docker run -d --name civic-vercel-check -p 127.0.0.1:18081:8080 \
+            -v "$RUNNER_TEMP/vercel-ci-start.sh:/app/vercel-start.sh:ro" \
+            -e PORT=8080 -e PUBLIC_ORIGIN -e APP_REVIEW_PASSWORD \
+            -e POOLER_HOST=ci.pooler.supabase.com -e DB_USER=postgres.abcdefghijklmnopqrst \
+            -e DB_PASSWORD=fixture -e ID_PEPPER=ci-only-not-a-real-registry-secret civic-vercel
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$BASE_URL/health" | grep -q memory
+          curl -fsS "$BASE_URL/" | grep -q CivicCipher
+          curl -fsS "$BASE_URL/staff" | grep -q CivicCipher
+          curl -fsS "$BASE_URL/assets/cradle-of-choice.webp" -o /tmp/cradle.webp
+          test -s /tmp/cradle.webp
+          python3 tests/reviewer_gate_test.py
+          REVIEW_GATE_UI_ONLY=1 node tests/frontend_contract.mjs
+      - if: always()
+        run: docker logs civic-vercel-check || true
+      - if: always()
+        run: docker rm -f civic-vercel-check || true
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [core, postgres]
+    needs: [core, postgres, render-image, vercel-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read

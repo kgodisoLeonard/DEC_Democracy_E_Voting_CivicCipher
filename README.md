@@ -60,11 +60,9 @@ npm run dev
 
 Open http://localhost:3000/ on voting terminals. Staff sign in separately at http://localhost:3000/staff on a dedicated browser or device. Both paths share a session within one browser profile. Sign out before changing roles. Memory mode is deliberately loopback-only and resets on shutdown. For Windows, set environment variables with `$env:NAME="value"` before the Java command. Use Docker Compose for persistent PostgreSQL.
 
-## Voter registration
+## New voter IDs
 
-After an unknown ID check, select **Register to vote**, confirm your assigned DEC ID and ballot province, and submit. The terminal returns to verification with those details filled in. Registration increases the voter count without casting a vote. Existing IDs cannot be registered again or moved between provinces.
-
-The simulation allows guests with terminal access to add eligible IDs. Self-registration requires an unused 13-digit ID that passes Luhn in both modes. Verification checks the registry without reapplying Luhn. This does not verify identity. Use assigned fictional IDs only and keep access restricted to invited participants.
+During the registration window, enter the assigned DEC ID and province. For an unknown ID, choose **Register to vote** and confirm the details. Only new IDs require a valid Luhn checksum. Registration adds the ID to the voter roll without recording a vote. Supplied IDs remain exempt from Luhn. The registration deadline, province check and one-vote rule apply to everyone.
 
 ## API contract
 
@@ -73,7 +71,7 @@ The simulation allows guests with terminal access to add eligible IDs. Self-regi
 | GET | /health | Readiness and storage mode |
 | GET | /api/v1/context | Fictional provinces/parties and fixture configuration |
 | GET | /api/v1/session | Current role and voter participation status |
-| POST | /api/v1/voter/register | Register an unused DEC ID and province as a guest |
+| POST | /api/v1/voter/self-register | Add an unused, Luhn-valid DEC ID during registration |
 | POST | /api/v1/voter/verify | Registry and province check |
 | POST | /api/v1/ballot | Submit one mock party choice (voter only) |
 | POST | /api/v1/analyst/login | Analyst or optional admin sign-in |
@@ -88,6 +86,25 @@ With a full JDK, Node 22+ and Python 3, run `bash tests/local-test.sh` for Java 
 
 ## Current limits
 
-The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. All supplied IDs are eligible for registry lookup, including the 92 that fail Luhn. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
+The initial dataset is intentionally the fictional DEC challenge; no South African national ward/party dataset is activated. The Luhn check applies to generated fixture IDs; 92 supplied IDs do not pass it, so import uses the exact private registry. The selectable terminal province models the challenge setting, not verified physical terminals. The 10m-user capacity plan is not a tested production SLA. The design does not provide cryptographic end-to-end election verifiability, full anonymity against privileged operators or independent election certification.
 
 Restrict use to educational mock demonstrations, private infrastructure, and synthetic records.
+
+
+### Pre-election voter registration (mock election)
+
+The registration window supports both activating existing IDs and enrolling new IDs. Existing province assignments cannot be changed. The server requires all four environment variables below, each an ISO-8601 timestamp with an explicit offset (for example, `2030-01-01T08:00:00+02:00`). Leave all four blank to lock registration and voting; partial or out-of-order settings fail startup. Registration opens before it closes, registration closes no later than voting opens, and voting opens before it closes. Opening instants are inclusive and closing instants exclusive.
+
+- `REGISTRATION_OPENS_AT`
+- `REGISTRATION_CLOSES_AT`
+- `VOTING_OPENS_AT`
+- `VOTING_CLOSES_AT`
+
+During registration, the portal accepts an eligible, not-yet-voted ID in its assigned province. `POST /api/v1/voter/register` records the registration timestamp without creating a voting session. After registration closes, late registration is rejected; during voting, verification and ballot submission both require an in-window registration. The dashboard adds an aggregate pre-registration count (the existing registered-voter count remains the eligible roll). PostgreSQL adds a nullable column on startup without dropping, reseeding, or resetting voters or ballots. Previous ballots remain counted, and previous voters cannot vote twice.
+
+Keep the same four dates for the duration of this single mock election; changing dates after registration begins can invalidate registrations. This patch does not create new election cycles. Never run integration tests against the shared review deployment. The generated test fixture creates disposable local dates and uses only generated fictional voters. Existing imported fictional IDs retain their original checksum policy; an ID or a Luhn result alone is not proof of identity. This software is not an official election system.
+
+
+### Vercel deployment and branded reviewer sign-in
+
+Vercel Container Runtime (beta) can host the existing Java and JavaScript application together. See [Vercel CLI deployment guide](deploy/VERCEL.md). This is a private fictional demonstration only. The photo/map used on the entry pages is supplied by the project team. The Vercel entry point mandates a reviewer password, while local Docker Compose can optionally enable the same gate with APP_REVIEW_PASSWORD. Staff and voter sessions remain independent. Existing Render files are retained for rollback; the Vercel pipeline tests a new container independently.

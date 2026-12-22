@@ -12,6 +12,7 @@
 !frontend/scripts/**
 !deploy/
 !deploy/render-start.sh
+!deploy/vercel-start.sh
 .env*
 **/.env*
 **/private-data/

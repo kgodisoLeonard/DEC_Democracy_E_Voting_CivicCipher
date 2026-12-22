@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS voters (
     province text NOT NULL CHECK (province IN ('BALLOTIA','LIBERIA','VOTARA','FRANCHISIA')),
     voted boolean NOT NULL DEFAULT false
 );
+-- Non-destructive migration: preserve the existing roll and all historical ballots.
+ALTER TABLE voters ADD COLUMN IF NOT EXISTS registered_at timestamptz;
 CREATE INDEX IF NOT EXISTS voters_province_participation ON voters(province,voted);
 CREATE TABLE IF NOT EXISTS accounts (
     account_key char(64) PRIMARY KEY,
