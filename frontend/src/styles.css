@@ -79,3 +79,35 @@ progress::-webkit-progress-bar{background:#e9eff0;border-radius:5px}progress::-w
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 
 .schedule-list{display:grid;grid-template-columns:1fr 1fr;gap:.5rem 1rem;margin:0}.schedule-list dt{font-weight:600}.schedule-list dd{margin:0;text-align:right;overflow-wrap:anywhere}
+
+/* Full-screen illustrated entry pages; all forms remain keyboard accessible. */
+.app-shell:has(.auth-content){display:block;background:#edf2ed}
+.app-shell:has(.auth-content) .sidebar,.app-shell:has(.auth-content) .topbar,
+.app-shell:has(.auth-content) .footer{display:none}
+.content.auth-content{max-width:none;padding:24px;min-height:100dvh;display:grid;place-items:center}
+.auth-shell{width:min(1190px,100%);min-height: min(710px, calc(100dvh - 48px));display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);border:1px solid #d4ddd6;border-radius:26px;overflow:hidden;background:#fff;box-shadow:0 26px 80px #102c401c}
+.auth-map{position:relative;isolation:isolate;padding:32px;display:flex;flex-direction:column;justify-content:space-between;min-height:550px;color:white;background:#597b56 url("/assets/cradle-of-choice.webp") center 26% / cover no-repeat}
+.auth-map::before{content:"";z-index:-1;position:absolute;inset:0;background:linear-gradient(180deg,#0c2232b5 0%,transparent 28%,transparent 65%,#102c40e6 100%)}
+.auth-map-brand{display:flex;align-items:center;gap:12px}
+.auth-map-brand strong{display:block;font-size:22px;letter-spacing:-.045em}
+.auth-map-brand small{display:block;color:#f0f5ed;font-size:.8rem}
+.auth-map-caption{display:grid;gap:7px;max-width:100%;text-shadow:0 2px 12px #0c2232}
+.auth-map-caption h2{font-family:Georgia,serif;font-size:clamp(1.8rem,3.1vw,3rem);font-weight:500;letter-spacing:-.035em}
+.auth-map-caption p{color:#edf4ec;font-size:.88rem}
+.auth-panel{display:grid;place-items:center;padding:clamp(26px,5vw,64px);min-width:0}
+.auth-panel-inner{max-width:400px;width:100%;display:grid;gap:22px}
+.auth-title{display:grid;gap:10px}.auth-title h1{font-size:clamp(1.85rem,3vw,2.5rem);line-height:1.13;font-weight:750}
+.auth-title p{font-size:.95rem;line-height:1.6}
+.auth-panel .form-stack{gap:17px}
+.auth-panel .field input,.auth-panel .field select{height:49px;border-radius:10px;background:#fcfdfc}
+.auth-panel .button-primary{min-height:49px;border-radius:10px}
+.auth-panel .notice{font-size:.82rem}
+.auth-footer{padding-top:13px;border-top:1px solid var(--border);font-size:.75rem;text-align:center}
+.auth-schedule{display:grid;gap:12px}.auth-schedule .card{padding:16px;box-shadow:none}.auth-schedule .card-header{margin-bottom:11px}.auth-schedule .schedule-list{font-size:.78rem}
+@media(max-width:760px){
+ .content.auth-content{padding:12px;place-items:start center}
+ .auth-shell{grid-template-columns:1fr;border-radius:18px;min-height:auto}
+ .auth-map{min-height:250px;padding:22px;background-position:center 25%}
+ .auth-map-brand strong{font-size:19px}.auth-map-caption h2{font-size:1.9rem}
+ .auth-panel{padding:30px 24px}.auth-panel-inner{max-width:480px}
+}
