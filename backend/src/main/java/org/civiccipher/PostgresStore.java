@@ -1,6 +1,7 @@
 package org.civiccipher;
 
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
@@ -11,7 +12,6 @@ import static org.civiccipher.Election.*;
 final class PostgresStore implements Store {
     private final Config cfg;
     private final Semaphore slots = new Semaphore(24);
-    private static final String[] PROVINCES=Arrays.stream(Province.values()).map(Enum::name).toArray(String[]::new);
     PostgresStore(Config cfg) throws Exception {
         this.cfg=cfg;
         if(cfg.dbPassword().isBlank()) throw new IllegalArgumentException("DB_PASSWORD is required");
@@ -67,7 +67,7 @@ final class PostgresStore implements Store {
                     timestamp(initial.registrationOpens()),timestamp(initial.registrationCloses()),timestamp(initial.votingOpens()),timestamp(initial.votingCloses()));
                 provisionAdmin(c);
                 c.commit();return null;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | IOException | RuntimeException e){c.rollback();throw e;}
         });
     }
     private void provisionAdmin(Connection c)throws SQLException{
@@ -100,7 +100,8 @@ final class PostgresStore implements Store {
     private static Instant databaseNow(Connection c)throws SQLException{
         try(var ps=statement(c,"SELECT clock_timestamp()");var rs=ps.executeQuery()){rs.next();return rs.getTimestamp(1).toInstant();}
     }
-    public ScheduleState schedule()throws Exception{return withConnection(c->readSchedule(c,""));}
+    @Override public ScheduleState schedule()throws Exception{return withConnection(c->readSchedule(c,""));}
+    @Override
     public ScheduleState changeSchedule(ScheduleState.Change change,String actorKey)throws Exception{
         return withConnection(c->{
             c.setAutoCommit(false);
@@ -117,36 +118,36 @@ final class PostgresStore implements Store {
                         next.version(),actorKey,change.action().name(),timestamp(now),Json.stringify(previous.json(now)),Json.stringify(next.json(now)));
                 }
                 c.commit();return next;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | RuntimeException e){c.rollback();throw e;}
         });
     }
-    public Voter voter(String key)throws Exception{
+    @Override public Voter voter(String key)throws Exception{
         return withConnection(c->{try(var ps=statement(c,"SELECT province,voted,registered_at FROM voters WHERE voter_key=?",key);var rs=ps.executeQuery()){
             if(!rs.next())return null;
             Timestamp registered=rs.getTimestamp(3);
             return new Voter(key,Province.valueOf(rs.getString(1)),rs.getBoolean(2),registered==null?null:registered.toInstant());
         }});
     }
-    public Account account(String key)throws Exception{
+    @Override public Account account(String key)throws Exception{
         return withConnection(c->{try(var ps=statement(c,"SELECT role,password_hash FROM accounts WHERE account_key=?",key);var rs=ps.executeQuery()){
             return rs.next()?new Account(key,Role.valueOf(rs.getString(1)),rs.getString(2)):null;
         }});
     }
-    public void putSession(Session s)throws Exception{
+    @Override public void putSession(Session s)throws Exception{
         withConnection(c->{update(c,"INSERT INTO sessions(digest,role,subject_key,province,expires_at) VALUES (?,?,?,?,?)",
             s.digest(),s.role().name(),s.subject(),s.province()==null?null:s.province().name(),Timestamp.from(s.expiresAt()));return null;});
     }
-    public Session session(String digest)throws Exception{
+    @Override public Session session(String digest)throws Exception{
         return withConnection(c->{try(var ps=statement(c,"SELECT role,subject_key,province,expires_at FROM sessions WHERE digest=? AND expires_at>now()",digest);var rs=ps.executeQuery()){
             if(!rs.next())return null;
             String p=rs.getString(3);
             return new Session(digest,Role.valueOf(rs.getString(1)),rs.getString(2),p==null?null:Province.valueOf(p),rs.getTimestamp(4).toInstant());
         }});
     }
-    public void deleteSession(String digest)throws Exception{
+    @Override public void deleteSession(String digest)throws Exception{
         withConnection(c->{update(c,"DELETE FROM sessions WHERE digest=?",digest);return null;});
     }
-    public boolean enroll(String key,Province province)throws Exception{
+    @Override public boolean enroll(String key,Province province)throws Exception{
         return withConnection(c->{
             c.setAutoCommit(false);
             try{
@@ -159,10 +160,10 @@ final class PostgresStore implements Store {
                     "SELECT ?,?,t.n FROM t WHERE t.n>=? AND t.n<? ON CONFLICT(voter_key) DO NOTHING",
                     key,province.name(),Timestamp.from(schedule.registrationOpens()),Timestamp.from(schedule.registrationCloses()));
                 c.commit();return changed==1;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | RuntimeException e){c.rollback();throw e;}
         });
     }
-    public boolean register(String key,Province province)throws Exception{
+    @Override public boolean register(String key,Province province)throws Exception{
         return withConnection(c->{
             c.setAutoCommit(false);
             try{
@@ -178,10 +179,10 @@ final class PostgresStore implements Store {
                 int changed=update(c,"WITH t AS (SELECT clock_timestamp() AS n) UPDATE voters SET registered_at=t.n FROM t WHERE voter_key=? AND province=? AND NOT voted AND registered_at IS NULL AND t.n>=? AND t.n<?",
                     key,province.name(),Timestamp.from(schedule.registrationOpens()),Timestamp.from(schedule.registrationCloses()));
                 c.commit();return changed==1;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | RuntimeException e){c.rollback();throw e;}
         });
     }
-    public boolean cast(String key,Province province,Party party)throws Exception{
+    @Override public boolean cast(String key,Province province,Party party)throws Exception{
         return withConnection(c->{
             c.setAutoCommit(false);
             try{
@@ -196,10 +197,10 @@ final class PostgresStore implements Store {
                 if(changed!=1){c.rollback();return false;}
                 update(c,"INSERT INTO ballots(id,province,party) VALUES (?,?,?)",UUID.randomUUID(),province.name(),party.name());
                 c.commit();return true;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | RuntimeException e){c.rollback();throw e;}
         });
     }
-    public List<Row> report(Province scope)throws Exception{
+    @Override public List<Row> report(Province scope)throws Exception{
         return withConnection(c->{
             var totals=new EnumMap<Province,long[]>(Province.class);
             var parties=new EnumMap<Province,EnumMap<Party,Long>>(Province.class);
@@ -220,16 +221,16 @@ final class PostgresStore implements Store {
                     long[] n=totals.get(p);rows.add(new Row(p,n[0],n[1],n[2],Map.copyOf(parties.get(p))));
                 }
                 c.commit();return rows;
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(SQLException | RuntimeException e){c.rollback();throw e;}
         });
     }
-    public void health()throws Exception{
+    @Override public void health()throws Exception{
         withConnection(c->{try(var ps=statement(c,"SELECT 1 FROM dataset_metadata WHERE singleton=true");var rs=ps.executeQuery()){
             if(!rs.next())throw new SQLException("Dataset unavailable");
             return null;
         }});
     }
-    public void prune()throws Exception{
+    @Override public void prune()throws Exception{
         withConnection(c->{update(c,"DELETE FROM sessions WHERE expires_at<=now()");return null;});
     }
 }

@@ -26,7 +26,7 @@ public final class CoreTests {
         var t=Instant.parse("2030-01-01T08:00:00Z");
         var clock=new AtomicReference<>(t.minusSeconds(2));
         var schedule=new ElectionSchedule(t.minusSeconds(1),t.plusSeconds(10),t.plusSeconds(20),t.plusSeconds(30));
-        Store store=new MemoryStore(Dataset.load(cfg),schedule,clock::get);
+        try (Store store=new MemoryStore(Dataset.load(cfg),schedule,clock::get)) {
         String key=Security.key(pepper,"voter",Security.generatedId(1));
         assert store.voter(key).province()==Province.BALLOTIA;assertions++;
         assert !store.register(key,Province.BALLOTIA);
@@ -58,6 +58,7 @@ public final class CoreTests {
         assert !store.cast(unregistered,Province.BALLOTIA,Party.RED);
         assert Json.object("{\"x\":1}").get("x").equals(1L);assertions++;
         try{Json.object("{\"x\":1,\"x\":2}");throw new AssertionError("Duplicate JSON key accepted");}catch(IllegalArgumentException expected){assertions++;}
+        }
         // Import actual registry shape using fictional non-Luhn-compatible fixtures.
         Path dir=Files.createTempDirectory("dec-import-test");
         try {
