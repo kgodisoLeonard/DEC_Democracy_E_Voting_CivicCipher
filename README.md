@@ -25,11 +25,53 @@ Team: Matome Tjale ([@itumeleng-itu](https://github.com/itumeleng-itu)) and Kgod
    docker compose up --build
    ```
 4. Open **http://localhost:3000**. PostgreSQL and Java stay private inside Compose.
-5. Generate synthetic fixture credentials with `python tests/fixture_ids.py`. Generated analyst IDs are 90000001–90000010; use your configured password. The generated voter IDs are mock-only. Do not use credentials from a real election or real identity number.
+5. Generated analyst IDs are 90000001–90000010; use your configured password. For an unused fictional voter ID, see the disposable demo below. Do not use credentials from a real election or a real identity number.
 
 `docker compose down` retains the local DB. Do not delete the volume unless intentionally resetting disposable data.
 
 For the supplied hackathon CSV import, private staging, database creation, TLS, hosting and GitHub environment secrets, follow [Deployment guide](docs/DEPLOYMENT.md).
+
+## Demo login credentials (local, disposable data only)
+
+The following are **public test fixtures**, not the credentials for the shared Vercel deployment or Supabase. They work only when starting the separate generated-data demo with the environment below. Never use them for a hosted or imported registry.
+
+| Account | Username or ID | Local demo password |
+|---|---|---|
+| Reviewer | `reviewer` | `CivicCipher-Local-Review-2026` |
+| Administrator | `99000001` | `CivicCipher-Local-Admin-2026` |
+| Analyst | `90000001` (through `90000010`) | `CivicCipher-Local-Analyst-2026` |
+| Fictional new voter | `9900000098766` | No password; register first, selecting Ballotia |
+
+Start the independent local demo in a fresh PowerShell window at the repository root. The separate Compose project and localhost port prevent it from using the shared database. The local database password and registry key are randomly generated and retained in an ignored file; do not overwrite this file between runs.
+
+```powershell
+if (-not (Test-Path .env.demo.local)) {
+    @(
+        "DB_PASSWORD=$([guid]::NewGuid().ToString('N'))"
+        "ID_PEPPER=$([guid]::NewGuid().ToString('N'))$([guid]::NewGuid().ToString('N'))"
+        "DATA_MODE=generated"
+        "APP_REVIEW_PASSWORD=CivicCipher-Local-Review-2026"
+        "ADMIN_ID=99000001"
+        "ADMIN_PASSWORD=CivicCipher-Local-Admin-2026"
+        "DEMO_ANALYST_PASSWORD=CivicCipher-Local-Analyst-2026"
+        "COOKIE_SECURE=false"
+        "PUBLIC_ORIGIN=http://127.0.0.1:3003"
+        "FRONTEND_PORT=3003"
+    ) | Set-Content -Encoding ASCII .env.demo.local
+}
+docker compose --env-file .env.demo.local -p civiccipher-local-demo up --build -d
+```
+
+- Local voter portal: <http://127.0.0.1:3003/>
+- Local staff portal: <http://127.0.0.1:3003/staff>
+- Sign in as reviewer and then as administrator in the staff portal. Open **Election settings**, save the four suggested dates, and choose **Open registration now**. Sign out of the staff session before registering the fictional mock ID above. After all intended mock voters register, close registration and open voting in staff settings. Do not close voting until the demo is finished.
+- Stop this isolated demo with `docker compose --env-file .env.demo.local -p civiccipher-local-demo down`. This preserves the local data and credentials.
+
+### Shared Vercel demo login
+
+The deployment at <https://dec-democracy-e-voting-civic-cipher.vercel.app/> uses secrets configured in Vercel Production, not the public localhost password table. Enter `reviewer` with `APP_REVIEW_PASSWORD` first; then enter the configured eight-digit `ADMIN_ID` (the team's chosen ID is `99000001`) and `ADMIN_PASSWORD` at `/staff`. Imported analyst accounts use their assigned credentials. Do not publish live reviewer, staff, database passwords, or the existing registry key in this README or in an issue.
+
+If the staff sign-in says **Invalid analyst credentials**, the backend uses that message for both analysts and administrators. First confirm `/health` is healthy, the production deployment is current, and the ID/password match the Production environment. When changing `ADMIN_PASSWORD`, redeploy the production branch and use only the canonical project alias. Do not visit old deployment-specific URLs: old containers with different administrator passwords can contend over credentials in the same database. The backend provisions or updates the administrator during initialization; changing a Vercel environment variable without redeploying does not update it. See [Vercel deployment and troubleshooting](deploy/VERCEL.md).
 
 ## Repository structure
 
